@@ -30,7 +30,7 @@ class DockWindow(QMainWindow):
         self.setup_ui()
         self.position_dock()
 
-        # Auto-hide setup
+        # Auto-hide setup (but don't start hidden)
         self.auto_hide_state = "visible"  # 'visible' | 'hidden'
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
@@ -38,8 +38,11 @@ class DockWindow(QMainWindow):
         self.show_animation = None
         self.hide_animation = None
 
+        # Setup auto-hide animations (but don't activate yet)
         if self.config.auto_hide:
             self.setup_auto_hide()
+            # Start visible, only hide after delay
+            QTimer.singleShot(2000, lambda: self.start_hide_timer() if self.config.auto_hide else None)
 
         # Start task manager
         self.task_manager = TaskManager(self)
@@ -80,7 +83,25 @@ class DockWindow(QMainWindow):
         """Create dock bar widget."""
         self.dock_bar = DockBar(self, self.config)
         self.setCentralWidget(self.dock_bar)
+        
+        # Ensure minimum size
+        min_width = max(200, self.config.icon_size * 2)
+        min_height = max(60, self.config.icon_size + 20)
+        self.setMinimumSize(min_width, min_height)
+        
         logger.info("Dock bar created")
+
+    def showEvent(self, event):
+        """Reposition dock after show to ensure correct placement."""
+        super().showEvent(event)
+        # On first show, reposition to ensure correct edge placement
+        # This is needed because X11BypassWindowManagerHint may not honor
+        # setGeometry before show()
+        if not hasattr(self, '_repositioned_after_show'):
+            self._repositioned_after_show = True
+            # Use QTimer to ensure layout is finalized
+            QTimer.singleShot(0, self.position_dock)
+            logger.info("Scheduled post-show repositioning")
 
     def position_dock(self):
         """Position dock at screen edge based on config."""
@@ -95,34 +116,48 @@ class DockWindow(QMainWindow):
             return
 
         geometry = screen.geometry()
+        logger.info(f"Screen geometry: {geometry.width()}x{geometry.height()} at ({geometry.x()}, {geometry.y()})")
 
-        # Calculate dock size
+        # Calculate dock size based on content
+        # For bottom/top: width is content-based, height is icon area
+        # For left/right: width is icon area, height is full screen
+        icon_area = self.config.icon_size + (self.config.appearance.padding * 2) + 20
+        
+        # Get the dock bar's size hint for content-based sizing
+        self.dock_bar.adjustSize()
+        content_size = self.dock_bar.sizeHint()
+        
         if self.config.position == "bottom":
-            dock_width = geometry.width()
-            dock_height = (
-                self.config.icon_size + (self.config.appearance.padding * 2) + 20
-            )
-            dock_x = geometry.x()
+            # Content-based width, centered horizontally
+            dock_width = max(content_size.width(), 200)  # Minimum 200px
+            dock_height = icon_area
+            dock_x = geometry.x() + (geometry.width() - dock_width) // 2  # Center horizontally
             dock_y = geometry.y() + geometry.height() - dock_height
+        elif self.config.position == "top":
+            dock_width = max(content_size.width(), 200)
+            dock_height = icon_area
+            dock_x = geometry.x() + (geometry.width() - dock_width) // 2  # Center horizontally
+            dock_y = geometry.y()
         elif self.config.position == "left":
-            dock_width = (
-                self.config.icon_size + (self.config.appearance.padding * 2) + 20
-            )
+            dock_width = icon_area
             dock_height = geometry.height()
             dock_x = geometry.x()
             dock_y = geometry.y()
         else:  # right
-            dock_width = (
-                self.config.icon_size + (self.config.appearance.padding * 2) + 20
-            )
+            dock_width = icon_area
             dock_height = geometry.height()
             dock_x = geometry.x() + geometry.width() - dock_width
             dock_y = geometry.y()
 
+        # Ensure sane minimum dimensions
+        dock_width = max(dock_width, 100)
+        dock_height = max(dock_height, 60)
+
         self.setGeometry(dock_x, dock_y, dock_width, dock_height)
         logger.info(
-            f"Dock positioned at {self.config.position}: {dock_x},{dock_y} {dock_width}x{dock_height}"
+            f"Dock positioned at {self.config.position}: x={dock_x}, y={dock_y}, w={dock_width}, h={dock_height}"
         )
+        logger.info(f"Dock rect after setGeometry: {self.geometry()}")
 
     def handle_running_apps_changed(self, apps: dict[str, list[int]]):
         """Handle running apps changed signal.

@@ -5,7 +5,7 @@ import shlex
 import subprocess
 from subprocess import SubprocessError
 
-from PyQt6.QtCore import QMimeData, QPropertyAnimation, QRect, QSize, Qt
+from PyQt6.QtCore import QEasingCurve, QMimeData, QPropertyAnimation, QRect, QSize, Qt
 from PyQt6.QtGui import QBrush, QColor, QDrag, QPainter
 from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -75,6 +75,12 @@ class AppIcon(QWidget):
 
         layout.addWidget(self.icon_button)
 
+        # Set fixed size for AppIcon to accommodate max zoom
+        # This prevents layout changes during zoom animation
+        max_zoom_size = int(self.base_size * self.config.zoom_factor)
+        padding = 10  # Extra padding for zoom effect
+        self.setFixedSize(max_zoom_size + padding, max_zoom_size + padding)
+
         # App label (optional, based on config)
         if self.config.show_labels:
             self.app_label = QLabel(self.app_entry.name[:10])  # Truncate
@@ -117,6 +123,14 @@ class AppIcon(QWidget):
         self.current_scale = scale
         new_size = int(self.base_size * scale)
 
+        # Compute button position from fixed center of AppIcon widget
+        # This prevents drift from accumulated geometry changes
+        widget_center_x = self.width() // 2
+        widget_center_y = self.height() // 2
+        
+        new_x = widget_center_x - new_size // 2
+        new_y = widget_center_y - new_size // 2
+
         # Animate icon button size
         if (
             self.zoom_animation
@@ -125,18 +139,13 @@ class AppIcon(QWidget):
             self.zoom_animation.stop()
 
         current_rect = self.icon_button.geometry()
-        new_rect = QRect(
-            current_rect.x() + (current_rect.width() - new_size) // 2,
-            current_rect.y() + (current_rect.height() - new_size) // 2,
-            new_size,
-            new_size,
-        )
+        new_rect = QRect(new_x, new_y, new_size, new_size)
 
         self.zoom_animation = QPropertyAnimation(self.icon_button, b"geometry")
         self.zoom_animation.setDuration(150)
         self.zoom_animation.setStartValue(current_rect)
         self.zoom_animation.setEndValue(new_rect)
-        self.zoom_animation.setEasingCurve(QPropertyAnimation.EasingCurve.OutCubic)
+        self.zoom_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.zoom_animation.start()
 
         # Also update icon size
