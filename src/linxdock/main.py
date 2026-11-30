@@ -8,6 +8,8 @@ from PyQt6.QtWidgets import QApplication
 from .config import load_config
 from .dock_window import DockWindow
 
+logger = logging.getLogger(__name__)
+
 
 def setup_logging():
     """Configure logging."""
@@ -21,11 +23,11 @@ def setup_logging():
 def main():
     """Main entry point."""
     setup_logging()
-    logging.info("Starting linxdock v0.1.0")
+    logger.info("Starting linxdock v0.1.0")
 
     # Load configuration
     config = load_config()
-    logging.info(
+    logger.info(
         f"Configuration loaded: position={config.position}, icon_size={config.icon_size}"
     )
 
@@ -38,7 +40,7 @@ def main():
     dock_window = DockWindow(config)
     dock_window.show()
 
-    logging.info("Dock window shown, entering event loop")
+    logger.info("Dock window shown, entering event loop")
 
     # Run event loop
     sys.exit(app.exec())

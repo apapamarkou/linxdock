@@ -1,17 +1,13 @@
 """Configuration management for linxdock."""
 
 import logging
-import sys
+import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-# Python 3.11+ has tomllib in stdlib
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
-
 import tomli_w
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -72,8 +68,22 @@ def get_config_path() -> Path:
 
 
 def get_default_config() -> DockConfig:
-    """Return default configuration."""
-    return DockConfig()
+    """Return default configuration with some pinned apps."""
+    config = DockConfig()
+
+    # Add some default pinned apps (if they exist)
+    default_apps = [
+        "/usr/share/applications/firefox.desktop",
+        "/usr/share/applications/org.kde.konsole.desktop",
+        "/usr/share/applications/org.kde.dolphin.desktop",
+        "/usr/share/applications/code-oss.desktop",
+    ]
+
+    for app_path in default_apps:
+        if Path(app_path).exists():
+            config.pinned_apps.append(app_path)
+
+    return config
 
 
 def load_config(path: Path | None = None) -> DockConfig:
@@ -81,7 +91,7 @@ def load_config(path: Path | None = None) -> DockConfig:
     config_path = path or get_config_path()
 
     if not config_path.exists():
-        logging.info("Config file not found, using defaults")
+        logger.info("Config file not found, using defaults")
         return get_default_config()
 
     try:
@@ -93,11 +103,11 @@ def load_config(path: Path | None = None) -> DockConfig:
             data["appearance"] = AppearanceConfig(**data["appearance"])
 
         config = DockConfig(**data)
-        logging.info(f"Loaded config from {config_path}")
+        logger.info(f"Loaded config from {config_path}")
         return config
 
-    except Exception as e:
-        logging.error(f"Failed to load config: {e}")
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        logger.error(f"Failed to load config: {e}")
         return get_default_config()
 
 
@@ -109,8 +119,8 @@ def save_config(config: DockConfig, path: Path | None = None) -> bool:
         config_dict = asdict(config)
         with open(config_path, "wb") as f:
             tomli_w.dump(config_dict, f)
-        logging.info(f"Saved config to {config_path}")
+        logger.info(f"Saved config to {config_path}")
         return True
-    except Exception as e:
-        logging.error(f"Failed to save config: {e}")
+    except OSError as e:
+        logger.error(f"Failed to save config: {e}")
         return False

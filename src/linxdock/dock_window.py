@@ -3,11 +3,14 @@
 import logging
 
 from PyQt6.QtCore import Qt
+
+logger = logging.getLogger(__name__)
 from PyQt6.QtGui import QScreen
 from PyQt6.QtWidgets import QMainWindow
 
 from .config import DockConfig
 from .dock_bar import DockBar
+from .task_manager import TaskManager
 
 
 class DockWindow(QMainWindow):
@@ -19,6 +22,12 @@ class DockWindow(QMainWindow):
         self.setup_window()
         self.setup_ui()
         self.position_dock()
+
+        # Start task manager
+        self.task_manager = TaskManager(self)
+        self.task_manager.running_apps_changed.connect(self.dock_bar.update_running_apps)
+        self.task_manager.start()
+        logger.info("Task manager started")
 
     def setup_window(self):
         """Configure window flags and attributes."""
@@ -36,13 +45,13 @@ class DockWindow(QMainWindow):
         # Set window opacity
         self.setWindowOpacity(self.config.transparency)
 
-        logging.info("Window flags and attributes set")
+        logger.info("Window flags and attributes set")
 
     def setup_ui(self):
         """Create dock bar widget."""
         self.dock_bar = DockBar(self, self.config)
         self.setCentralWidget(self.dock_bar)
-        logging.info("Dock bar created")
+        logger.info("Dock bar created")
 
     def position_dock(self):
         """Position dock at screen edge based on config."""
@@ -53,7 +62,7 @@ class DockWindow(QMainWindow):
                 QScreen.primaryScreen() if hasattr(QScreen, "primaryScreen") else None
             )
         if not screen:
-            logging.error("No screen found")
+            logger.error("No screen found")
             return
 
         geometry = screen.geometry()
@@ -82,6 +91,13 @@ class DockWindow(QMainWindow):
             dock_y = geometry.y()
 
         self.setGeometry(dock_x, dock_y, dock_width, dock_height)
-        logging.info(
+        logger.info(
             f"Dock positioned at {self.config.position}: {dock_x},{dock_y} {dock_width}x{dock_height}"
         )
+
+    def closeEvent(self, event):
+        """Clean up on close."""
+        if hasattr(self, 'task_manager'):
+            self.task_manager.stop()
+            self.task_manager.wait()  # Wait for thread to finish
+        super().closeEvent(event)
