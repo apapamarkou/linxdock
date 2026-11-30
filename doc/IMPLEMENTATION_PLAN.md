@@ -56,7 +56,7 @@ Create these files in `/home/user/Projects/linxdock/`:
 
 ### ✅ Tasks
 
-#### [ ] Task P1-T1: Create Directory Structure
+#### [x] Task P1-T1: Create Directory Structure
 
 **What to do:**
 ```bash
@@ -74,11 +74,11 @@ ls -la /home/user/Projects/linxdock/
 
 **If it fails:** Check permissions on /home/user/Projects/, create parent dirs if needed
 
-✅ **Mark this checkbox when verified**
+✅ **Mark this checkbox when verified** ✅
 
 ---
 
-#### [ ] Task P1-T2: Write pyproject.toml
+#### [x] Task P1-T2: Write pyproject.toml
 
 **What to do:** Create `/home/user/Projects/linxdock/pyproject.toml` with this exact content:
 
@@ -139,7 +139,7 @@ pip install -e .
 
 ---
 
-#### [ ] Task P1-T3: Write __init__.py
+#### [x] Task P1-T3: Write __init__.py
 
 **What to do:** Create `/home/user/Projects/linxdock/src/linxdock/__init__.py`:
 
@@ -163,11 +163,11 @@ python -c "import linxdock; print(linxdock.__version__)"
 - Check you ran `pip install -e .` from Task P1-T2
 - Try: `export PYTHONPATH=/home/user/Projects/linxdock/src:$PYTHONPATH`
 
-✅ **Mark this checkbox when verified**
+✅ **Mark this checkbox when verified** ✅
 
 ---
 
-#### [ ] Task P1-T4: Write config.py (Configuration System)
+#### [x] Task P1-T4: Write config.py (Configuration System)
 
 **What to do:** Create `/home/user/Projects/linxdock/src/linxdock/config.py`:
 
@@ -300,11 +300,11 @@ python -c "from linxdock.config import load_config; c = load_config(); print(c.i
 - Check imports: `python -c "import tomli_w"`
 - Check file syntax with: `python -m py_compile src/linxdock/config.py`
 
-✅ **Mark this checkbox when verified**
+✅ **Mark this checkbox when verified** ✅
 
 ---
 
-#### [ ] Task P1-T5: Write dock_window.py (Main Window)
+#### [x] Task P1-T5: Write dock_window.py (Main Window)
 
 **What to do:** Create `/home/user/Projects/linxdock/src/linxdock/dock_window.py`:
 
@@ -388,11 +388,11 @@ class DockWindow(QMainWindow):
 
 **Verification:** None yet (needs dock_bar.py next)
 
-✅ **Mark this checkbox when you've written the file**
+✅ **Mark this checkbox when you've written the file** ✅
 
 ---
 
-#### [ ] Task P1-T6: Write dock_bar.py (Dock Bar Widget)
+#### [x] Task P1-T6: Write dock_bar.py (Dock Bar Widget)
 
 **What to do:** Create `/home/user/Projects/linxdock/src/linxdock/dock_bar.py`:
 
@@ -459,11 +459,11 @@ class DockBar(QWidget):
 
 **Verification:** None yet (needs main.py next)
 
-✅ **Mark this checkbox when you've written the file**
+✅ **Mark this checkbox when you've written the file** ✅
 
 ---
 
-#### [ ] Task P1-T7: Write main.py (Application Entry Point)
+#### [x] Task P1-T7: Write main.py (Application Entry Point)
 
 **What to do:** Create `/home/user/Projects/linxdock/src/linxdock/main.py`:
 
@@ -533,11 +533,11 @@ linxdock
 
 **To close:** Press Ctrl+C in terminal
 
-✅ **Mark this checkbox when you see the dock on screen**
+✅ **Mark this checkbox when you see the dock on screen** ✅
 
 ---
 
-#### [ ] Task P1-T8: Write test_config.py (Basic Test)
+#### [x] Task P1-T8: Write test_config.py (Basic Test)
 
 **What to do:** Create `/home/user/Projects/linxdock/tests/__init__.py` (empty file), then create `/home/user/Projects/linxdock/tests/test_config.py`:
 
@@ -587,7 +587,7 @@ test_config.py::test_save_and_load_config PASSED
 - Check test file syntax
 - Run with more verbosity: `pytest tests/test_config.py -vv`
 
-✅ **Mark this checkbox when both tests pass**
+✅ **Mark this checkbox when both tests pass** ✅
 
 ---
 
