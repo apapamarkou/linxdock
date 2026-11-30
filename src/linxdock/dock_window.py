@@ -61,15 +61,34 @@ class DockWindow(QMainWindow):
 
     def setup_window(self):
         """Configure window flags and attributes."""
-        # Frameless window
-        self.setWindowFlags(
+        from PyQt6.QtGui import QGuiApplication
+        
+        # Detect platform
+        platform = QGuiApplication.platformName()
+        is_wayland = platform == "wayland"
+        logger.info(f"Detected platform: {platform}")
+        
+        # Base flags for both platforms
+        flags = (
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool  # Don't show in taskbar
-            | Qt.WindowType.X11BypassWindowManagerHint  # Bypass WM for dock behavior
         )
+        
+        # Platform-specific flags
+        if is_wayland:
+            # On Wayland, use ToolTip type for edge positioning
+            # Popup would work but may steal focus
+            flags |= Qt.WindowType.ToolTip
+            logger.info("Using Wayland-compatible window flags (ToolTip)")
+        else:
+            # On X11, use bypass hint for dock behavior
+            flags |= Qt.WindowType.X11BypassWindowManagerHint
+            logger.info("Using X11 window flags (BypassWindowManagerHint)")
+        
+        self.setWindowFlags(flags)
 
-        # Transparent background
+        # Transparent background (same for both platforms)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
