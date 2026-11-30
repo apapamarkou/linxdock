@@ -28,7 +28,7 @@ class DockWindow(QMainWindow):
         self.config = config
         self.setup_window()
         self.setup_ui()
-        self.position_dock()
+        # Note: position_dock() is called in showEvent after window is fully realized
 
         # Auto-hide setup (but don't start hidden)
         self.auto_hide_state = "visible"  # 'visible' | 'hidden'
@@ -94,14 +94,14 @@ class DockWindow(QMainWindow):
     def showEvent(self, event):
         """Reposition dock after show to ensure correct placement."""
         super().showEvent(event)
-        # On first show, reposition to ensure correct edge placement
+        # Reposition on every show to handle screen geometry changes
+        # (resolution change, monitor unplug, minimize/restore)
         # This is needed because X11BypassWindowManagerHint may not honor
         # setGeometry before show()
-        if not hasattr(self, '_repositioned_after_show'):
-            self._repositioned_after_show = True
-            # Use QTimer to ensure layout is finalized
-            QTimer.singleShot(0, self.position_dock)
-            logger.info("Scheduled post-show repositioning")
+        
+        # Use QTimer to ensure layout is finalized
+        QTimer.singleShot(0, self.position_dock)
+        logger.info("Scheduled post-show repositioning")
 
     def position_dock(self):
         """Position dock at screen edge based on config."""

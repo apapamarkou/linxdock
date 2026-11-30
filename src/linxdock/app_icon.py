@@ -78,8 +78,17 @@ class AppIcon(QWidget):
         # Set fixed size for AppIcon to accommodate max zoom
         # This prevents layout changes during zoom animation
         max_zoom_size = int(self.base_size * self.config.zoom_factor)
-        padding = 10  # Extra padding for zoom effect
-        self.setFixedSize(max_zoom_size + padding, max_zoom_size + padding)
+        padding = 4  # Minimal padding for zoom effect
+        
+        # Account for label height if labels are shown
+        label_height = 0
+        if self.config.show_labels:
+            # Estimate label height: font size + spacing
+            label_height = self.config.label_font_size + 2  # 2px spacing from layout
+        
+        widget_width = max_zoom_size + padding
+        widget_height = max_zoom_size + padding + label_height
+        self.setFixedSize(widget_width, widget_height)
 
         # App label (optional, based on config)
         if self.config.show_labels:
