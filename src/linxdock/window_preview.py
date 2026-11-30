@@ -9,10 +9,13 @@ from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 try:
     import Xlib
     import Xlib.display
+    import Xlib.error
 
     HAS_XLIB = True
 except ImportError:
     HAS_XLIB = False
+    Xlib = None
+    Xlib.error = None
 
 from .config import DockConfig
 
@@ -64,7 +67,7 @@ def capture_window_thumbnail(
 
         return pixmap
 
-    except Exception as e:
+    except Xlib.error.XError as e:
         logger.error(f"Failed to capture window {window_id}: {e}")
         return None
 

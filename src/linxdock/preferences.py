@@ -1,27 +1,28 @@
 """Preferences dialog."""
 
 import logging
-from PyQt6.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QFormLayout,
-    QTabWidget,
-    QWidget,
-    QSlider,
-    QSpinBox,
-    QDoubleSpinBox,
-    QCheckBox,
-    QComboBox,
-    QPushButton,
-    QLabel,
-    QDialogButtonBox,
-    QColorDialog,
-)
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from .config import DockConfig, AppearanceConfig, save_config
+from .config import AppearanceConfig, DockConfig, save_config
 
 logger = logging.getLogger(__name__)
 

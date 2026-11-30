@@ -11,6 +11,12 @@ from .dbus_service import register_dbus_service
 from .dock_bar import DockBar
 from .task_manager import TaskManager
 
+try:
+    import dbus
+    HAS_DBUS = True
+except ImportError:
+    HAS_DBUS = False
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +53,7 @@ class DockWindow(QMainWindow):
             # Emit DockReady signal
             try:
                 self.dbus_service.DockReady()
-            except Exception as e:
+            except dbus.exceptions.DBusException as e:
                 logger.error(f"Failed to emit DockReady: {e}")
 
     def setup_window(self):
@@ -57,11 +63,13 @@ class DockWindow(QMainWindow):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool  # Don't show in taskbar
+            | Qt.WindowType.X11BypassWindowManagerHint  # Bypass WM for dock behavior
         )
 
         # Transparent background
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
         # Set window opacity
         self.setWindowOpacity(self.config.transparency)

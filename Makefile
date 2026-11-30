@@ -1,4 +1,4 @@
-.PHONY: test lint format check
+.PHONY: test lint format check run
 
 test:
 	python -m pytest tests/ -v
@@ -11,3 +11,6 @@ format:
 	python -m ruff check --fix src/ tests/
 
 check: lint test
+
+run:
+	python -m src.linxdock.main

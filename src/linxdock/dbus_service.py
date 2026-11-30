@@ -1,7 +1,8 @@
 """D-Bus service for external control."""
 
 import logging
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
+
+from PyQt6.QtCore import QObject, pyqtSignal
 
 try:
     import dbus
@@ -68,7 +69,7 @@ if HAS_DBUS:
             try:
                 self.signal_emitter.pin_app.emit(desktop_path)
                 return True
-            except Exception as e:
+            except RuntimeError as e:
                 logger.error(f"PinApp failed: {e}")
                 return False
 
@@ -86,7 +87,7 @@ if HAS_DBUS:
             try:
                 self.signal_emitter.unpin_app.emit(desktop_path)
                 return True
-            except Exception as e:
+            except RuntimeError as e:
                 logger.error(f"UnpinApp failed: {e}")
                 return False
 
@@ -141,17 +142,14 @@ if HAS_DBUS:
         @dbus.service.signal(DBUS_INTERFACE, signature='s')
         def AppPinned(self, desktop_path):
             """Signal emitted when app is pinned."""
-            pass
 
         @dbus.service.signal(DBUS_INTERFACE, signature='s')
         def AppUnpinned(self, desktop_path):
             """Signal emitted when app is unpinned."""
-            pass
 
         @dbus.service.signal(DBUS_INTERFACE, signature='')
         def DockReady(self):
             """Signal emitted when dock is ready."""
-            pass
 
 
 def register_dbus_service(dock_bar):
@@ -186,6 +184,6 @@ def register_dbus_service(dock_bar):
         
         logger.info("D-Bus service registered successfully")
         return service
-    except Exception as e:
+    except (RuntimeError, dbus.exceptions.DBusException) as e:
         logger.error(f"Failed to register D-Bus service: {e}")
         return None
