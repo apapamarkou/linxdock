@@ -25,7 +25,7 @@ class DockWindow(QMainWindow):
 
         # Start task manager
         self.task_manager = TaskManager(self)
-        self.task_manager.running_apps_changed.connect(self.dock_bar.update_running_apps)
+        self.task_manager.running_apps_changed.connect(self.handle_running_apps_changed)
         self.task_manager.start()
         logger.info("Task manager started")
 
@@ -94,6 +94,32 @@ class DockWindow(QMainWindow):
         logger.info(
             f"Dock positioned at {self.config.position}: {dock_x},{dock_y} {dock_width}x{dock_height}"
         )
+
+    def handle_running_apps_changed(self, apps: dict[str, list[int]]):
+        """Handle running apps changed signal.
+
+        Args:
+            apps: Dict mapping desktop_path to window IDs
+        """
+        # Store previous state to detect launches
+        if not hasattr(self, '_previous_apps'):
+            self._previous_apps = {}
+
+        # Detect newly launched apps
+        if self.config.bounce_on_launch:
+            for desktop_path, window_ids in apps.items():
+                if desktop_path not in self._previous_apps and window_ids:
+                    # App just launched
+                    # Find icon and trigger bounce
+                    for icon in self.dock_bar.pinned_icons:
+                        if icon.app_entry.desktop_path == desktop_path:
+                            icon.start_bounce()
+                            break
+
+        self._previous_apps = apps.copy()
+
+        # Forward to dock_bar
+        self.dock_bar.update_running_apps(apps)
 
     def closeEvent(self, event):
         """Clean up on close."""

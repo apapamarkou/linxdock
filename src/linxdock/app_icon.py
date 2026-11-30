@@ -5,8 +5,8 @@ import shlex
 import subprocess
 from subprocess import SubprocessError
 
-from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QBrush, QColor, QPainter
+from PyQt6.QtCore import QMimeData, QPropertyAnimation, QRect, QSize, Qt
+from PyQt6.QtGui import QBrush, QColor, QDrag, QPainter
 from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .config import DockConfig
@@ -24,6 +24,23 @@ class AppIcon(QWidget):
         self.app_entry = app
         self.config = config
         self.setObjectName("AppIcon")
+
+        # Drag state
+        self.drag_start_pos = None
+
+        # Animation state
+        self.bounce_animation = None
+        self.zoom_animation = None
+        self.base_size = config.icon_size
+        self.current_scale = 1.0
+
+        # Window preview state
+        self.preview_widget = None
+        from PyQt6.QtCore import QTimer
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.timeout.connect(self.show_preview)
+
         self.setup_ui()
 
     def setup_ui(self):
@@ -83,6 +100,124 @@ class AppIcon(QWidget):
         except (SubprocessError, OSError) as e:
             logger.error(f"Failed to launch {self.app_entry.name}: {e}")
 
+    def set_zoom_scale(self, scale: float):
+        """Set zoom scale with smooth animation.
+
+        Args:
+            scale: Scale factor (1.0 = normal, 1.5 = 50% larger)
+        """
+        if abs(self.current_scale - scale) < 0.01:
+            return  # No significant change
+
+        self.current_scale = scale
+        new_size = int(self.base_size * scale)
+
+        # Animate icon button size
+        if self.zoom_animation and self.zoom_animation.state() == QPropertyAnimation.State.Running:
+            self.zoom_animation.stop()
+
+        current_rect = self.icon_button.geometry()
+        new_rect = QRect(
+            current_rect.x() + (current_rect.width() - new_size) // 2,
+            current_rect.y() + (current_rect.height() - new_size) // 2,
+            new_size,
+            new_size,
+        )
+
+        self.zoom_animation = QPropertyAnimation(self.icon_button, b"geometry")
+        self.zoom_animation.setDuration(150)
+        self.zoom_animation.setStartValue(current_rect)
+        self.zoom_animation.setEndValue(new_rect)
+        self.zoom_animation.setEasingCurve(QPropertyAnimation.EasingCurve.OutCubic)
+        self.zoom_animation.start()
+
+        # Also update icon size
+        icon_size_px = new_size - 8
+        self.icon_button.setIconSize(QSize(icon_size_px, icon_size_px))
+
+    def start_bounce(self):
+        """Start bounce animation."""
+        from .animations import create_bounce_animation
+
+        if self.bounce_animation and self.bounce_animation.state() == QPropertyAnimation.State.Running:
+            return  # Already bouncing
+
+        self.bounce_animation = create_bounce_animation(self, height=20)
+        self.bounce_animation.start()
+        logger.debug(f"Started bounce animation for {self.app_entry.name}")
+
+    def stop_bounce(self):
+        """Stop bounce animation and restore position."""
+        if self.bounce_animation:
+            self.bounce_animation.stop()
+            self.bounce_animation = None
+
+    def show_preview(self):
+        """Show window preview tooltip."""
+        if not self.app_entry.is_running or not self.app_entry.window_ids:
+            return
+
+        from .window_preview import WindowPreview
+
+        # Get first window ID
+        window_id = self.app_entry.window_ids[0]
+
+        # Create preview widget
+        self.preview_widget = WindowPreview(window_id, self.app_entry.name, self.config)
+
+        # Position above icon
+        icon_global_pos = self.mapToGlobal(self.rect().center())
+        preview_x = icon_global_pos.x() - self.preview_widget.width() // 2
+        preview_y = icon_global_pos.y() - self.preview_widget.height() - 20
+
+        self.preview_widget.move(preview_x, preview_y)
+        self.preview_widget.show()
+
+        logger.debug(f"Showing preview for {self.app_entry.name}")
+
+    def hide_preview(self):
+        """Hide window preview."""
+        if self.preview_widget:
+            self.preview_widget.hide()
+            self.preview_widget.deleteLater()
+            self.preview_widget = None
+
+    def mousePressEvent(self, event):
+        """Handle mouse press for drag start."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.drag_start_pos = event.pos()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        """Handle mouse move for drag initiation."""
+        if not self.app_entry.is_pinned:
+            return  # Only pinned icons can be dragged to reorder
+
+        if not (event.buttons() & Qt.MouseButton.LeftButton):
+            return
+
+        if not self.drag_start_pos:
+            return
+
+        # Check if drag threshold exceeded (5 pixels)
+        if (event.pos() - self.drag_start_pos).manhattanLength() < 5:
+            return
+
+        # Start drag operation
+        drag = QDrag(self)
+        mime_data = QMimeData()
+        mime_data.setData("application/x-linxdock-reorder",
+                         self.app_entry.desktop_path.encode('utf-8'))
+        drag.setMimeData(mime_data)
+
+        # Set drag pixmap (icon image)
+        pixmap = self.icon_button.grab()
+        drag.setPixmap(pixmap)
+        drag.setHotSpot(pixmap.rect().center())
+
+        logger.info(f"Starting drag for {self.app_entry.name}")
+        drag.exec(Qt.DropAction.MoveAction)
+
     def mouseReleaseEvent(self, event):
         """Handle mouse clicks."""
         if event.button() == Qt.MouseButton.RightButton:
@@ -93,6 +228,32 @@ class AppIcon(QWidget):
             menu.exec(event.globalPosition().toPoint())
         else:
             super().mouseReleaseEvent(event)
+
+    def enterEvent(self, event):
+        """Handle mouse enter for zoom and preview."""
+        super().enterEvent(event)
+        # Zoom is handled by parent DockBar
+        if self.parent() and hasattr(self.parent(), 'handle_icon_hover'):
+            self.parent().handle_icon_hover(self)
+
+        # Start preview timer if app is running
+        if self.app_entry.is_running and self.app_entry.window_ids:
+            self.preview_timer.start(500)  # 500ms delay
+
+    def leaveEvent(self, event):
+        """Handle mouse leave to reset zoom and hide preview."""
+        super().leaveEvent(event)
+        if self.parent() and hasattr(self.parent(), 'handle_icon_leave'):
+            self.parent().handle_icon_leave(self)
+
+        # Cancel preview timer
+        self.preview_timer.stop()
+
+        # Hide preview if visible
+        if self.preview_widget:
+            self.preview_widget.hide()
+            self.preview_widget.deleteLater()
+            self.preview_widget = None
 
     def paintEvent(self, event):
         """Custom paint for running indicator."""
