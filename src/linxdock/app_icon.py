@@ -37,9 +37,14 @@ class AppIcon(QWidget):
         # Window preview state
         self.preview_widget = None
         from PyQt6.QtCore import QTimer
+
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.show_preview)
+
+        # Badge and progress state
+        self.badge_count = app.badge_count
+        self.progress = app.progress
 
         self.setup_ui()
 
@@ -113,7 +118,10 @@ class AppIcon(QWidget):
         new_size = int(self.base_size * scale)
 
         # Animate icon button size
-        if self.zoom_animation and self.zoom_animation.state() == QPropertyAnimation.State.Running:
+        if (
+            self.zoom_animation
+            and self.zoom_animation.state() == QPropertyAnimation.State.Running
+        ):
             self.zoom_animation.stop()
 
         current_rect = self.icon_button.geometry()
@@ -139,7 +147,10 @@ class AppIcon(QWidget):
         """Start bounce animation."""
         from .animations import create_bounce_animation
 
-        if self.bounce_animation and self.bounce_animation.state() == QPropertyAnimation.State.Running:
+        if (
+            self.bounce_animation
+            and self.bounce_animation.state() == QPropertyAnimation.State.Running
+        ):
             return  # Already bouncing
 
         self.bounce_animation = create_bounce_animation(self, height=20)
@@ -151,6 +162,28 @@ class AppIcon(QWidget):
         if self.bounce_animation:
             self.bounce_animation.stop()
             self.bounce_animation = None
+
+    def set_badge_count(self, count: int):
+        """Set badge count.
+
+        Args:
+            count: Badge count (0 to hide)
+        """
+        self.badge_count = count
+        self.app_entry.badge_count = count
+        self.update()
+        logger.debug(f"Badge count set to {count} for {self.app_entry.name}")
+
+    def set_progress(self, progress: float):
+        """Set progress bar value.
+
+        Args:
+            progress: Progress 0.0-1.0 (-1.0 to hide)
+        """
+        self.progress = progress
+        self.app_entry.progress = progress
+        self.update()
+        logger.debug(f"Progress set to {progress} for {self.app_entry.name}")
 
     def show_preview(self):
         """Show window preview tooltip."""
@@ -206,8 +239,10 @@ class AppIcon(QWidget):
         # Start drag operation
         drag = QDrag(self)
         mime_data = QMimeData()
-        mime_data.setData("application/x-linxdock-reorder",
-                         self.app_entry.desktop_path.encode('utf-8'))
+        mime_data.setData(
+            "application/x-linxdock-reorder",
+            self.app_entry.desktop_path.encode("utf-8"),
+        )
         drag.setMimeData(mime_data)
 
         # Set drag pixmap (icon image)
@@ -233,7 +268,7 @@ class AppIcon(QWidget):
         """Handle mouse enter for zoom and preview."""
         super().enterEvent(event)
         # Zoom is handled by parent DockBar
-        if self.parent() and hasattr(self.parent(), 'handle_icon_hover'):
+        if self.parent() and hasattr(self.parent(), "handle_icon_hover"):
             self.parent().handle_icon_hover(self)
 
         # Start preview timer if app is running
@@ -243,7 +278,7 @@ class AppIcon(QWidget):
     def leaveEvent(self, event):
         """Handle mouse leave to reset zoom and hide preview."""
         super().leaveEvent(event)
-        if self.parent() and hasattr(self.parent(), 'handle_icon_leave'):
+        if self.parent() and hasattr(self.parent(), "handle_icon_leave"):
             self.parent().handle_icon_leave(self)
 
         # Cancel preview timer
@@ -256,14 +291,14 @@ class AppIcon(QWidget):
             self.preview_widget = None
 
     def paintEvent(self, event):
-        """Custom paint for running indicator."""
+        """Custom paint for running indicator, badge, and progress."""
         super().paintEvent(event)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         # Draw running dot if app is running
         if self.app_entry.is_running:
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
             # Dot position (centered below icon)
             dot_x = self.width() // 2 - 2
             dot_y = self.height() - 6
@@ -272,3 +307,51 @@ class AppIcon(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(QColor(255, 255, 255, 204)))
             painter.drawEllipse(dot_x, dot_y, 4, 4)
+
+        # Draw badge if count > 0
+        if self.badge_count > 0:
+            # Badge position (top-right of icon button)
+            icon_rect = self.icon_button.geometry()
+            badge_x = icon_rect.right() - 9  # Center of 18px circle
+            badge_y = icon_rect.top() + 9
+
+            # Draw badge background (red circle)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor(243, 139, 168)))  # Catppuccin red
+            painter.drawEllipse(badge_x - 9, badge_y - 9, 18, 18)
+
+            # Draw badge text
+            badge_text = str(self.badge_count) if self.badge_count < 100 else "99+"
+            painter.setPen(QColor(255, 255, 255))
+            font = painter.font()
+            font.setPixelSize(9)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.drawText(
+                badge_x - 9,
+                badge_y - 9,
+                18,
+                18,
+                Qt.AlignmentFlag.AlignCenter,
+                badge_text,
+            )
+
+        # Draw progress bar if progress >= 0
+        if self.progress >= 0.0:
+            # Progress bar position (bottom of icon button)
+            icon_rect = self.icon_button.geometry()
+            bar_x = icon_rect.left() + 2
+            bar_y = icon_rect.bottom() - 5
+            bar_width = icon_rect.width() - 4
+            bar_height = 3
+
+            # Draw background
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor(60, 60, 80)))
+            painter.drawRoundedRect(bar_x, bar_y, bar_width, bar_height, 1.5, 1.5)
+
+            # Draw filled portion
+            fill_width = int(bar_width * self.progress)
+            if fill_width > 0:
+                painter.setBrush(QBrush(QColor(166, 227, 161)))  # Catppuccin green
+                painter.drawRoundedRect(bar_x, bar_y, fill_width, bar_height, 1.5, 1.5)

@@ -2,15 +2,16 @@
 
 import logging
 
-from PyQt6.QtCore import Qt
-
-logger = logging.getLogger(__name__)
+from PyQt6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
 from PyQt6.QtGui import QScreen
-from PyQt6.QtWidgets import QMainWindow
+from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from .config import DockConfig
+from .dbus_service import register_dbus_service
 from .dock_bar import DockBar
 from .task_manager import TaskManager
+
+logger = logging.getLogger(__name__)
 
 
 class DockWindow(QMainWindow):
@@ -23,11 +24,31 @@ class DockWindow(QMainWindow):
         self.setup_ui()
         self.position_dock()
 
+        # Auto-hide setup
+        self.auto_hide_state = "visible"  # 'visible' | 'hidden'
+        self.hide_timer = QTimer(self)
+        self.hide_timer.setSingleShot(True)
+        self.hide_timer.timeout.connect(self.start_hide)
+        self.show_animation = None
+        self.hide_animation = None
+
+        if self.config.auto_hide:
+            self.setup_auto_hide()
+
         # Start task manager
         self.task_manager = TaskManager(self)
         self.task_manager.running_apps_changed.connect(self.handle_running_apps_changed)
         self.task_manager.start()
         logger.info("Task manager started")
+
+        # Register D-Bus service
+        self.dbus_service = register_dbus_service(self.dock_bar)
+        if self.dbus_service:
+            # Emit DockReady signal
+            try:
+                self.dbus_service.DockReady()
+            except Exception as e:
+                logger.error(f"Failed to emit DockReady: {e}")
 
     def setup_window(self):
         """Configure window flags and attributes."""
@@ -102,7 +123,7 @@ class DockWindow(QMainWindow):
             apps: Dict mapping desktop_path to window IDs
         """
         # Store previous state to detect launches
-        if not hasattr(self, '_previous_apps'):
+        if not hasattr(self, "_previous_apps"):
             self._previous_apps = {}
 
         # Detect newly launched apps
@@ -121,9 +142,109 @@ class DockWindow(QMainWindow):
         # Forward to dock_bar
         self.dock_bar.update_running_apps(apps)
 
+    def setup_auto_hide(self):
+        """Setup auto-hide animations and event filter."""
+        # Calculate hidden position (off-screen)
+        if self.config.position == "bottom":
+            hidden_offset = self.height() - 2  # Leave 2px visible
+            self.hidden_pos = QPoint(self.x(), self.y() + hidden_offset)
+        elif self.config.position == "left":
+            hidden_offset = self.width() - 2
+            self.hidden_pos = QPoint(self.x() - hidden_offset, self.y())
+        else:  # right
+            hidden_offset = self.width() - 2
+            self.hidden_pos = QPoint(self.x() + hidden_offset, self.y())
+
+        self.shown_pos = self.pos()
+
+        # Create animations
+        self.show_animation = QPropertyAnimation(self, b"pos")
+        self.show_animation.setDuration(250)
+        self.show_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        self.hide_animation = QPropertyAnimation(self, b"pos")
+        self.hide_animation.setDuration(250)
+        self.hide_animation.setEasingCurve(QEasingCurve.Type.InCubic)
+
+        # Install event filter to track mouse
+        QApplication.instance().installEventFilter(self)
+
+        logger.info("Auto-hide setup complete")
+
+    def eventFilter(self, obj, event):
+        """Filter mouse events for auto-hide."""
+        if not self.config.auto_hide:
+            return super().eventFilter(obj, event)
+
+        if event.type() == QEvent.Type.MouseMove:
+            # Check if cursor near dock edge
+            global_pos = (
+                event.globalPosition().toPoint()
+                if hasattr(event, "globalPosition")
+                else event.globalPos()
+            )
+
+            # Convert to widget coordinates
+            local_pos = self.mapFromGlobal(global_pos)
+
+            # Check if mouse is over dock (with some margin)
+            margin = 5
+            in_dock_area = (
+                self.rect()
+                .adjusted(-margin, -margin, margin, margin)
+                .contains(local_pos)
+            )
+
+            if in_dock_area and self.auto_hide_state == "hidden":
+                self.show_dock()
+            elif not in_dock_area and self.auto_hide_state == "visible":
+                self.start_hide_timer()
+
+        return super().eventFilter(obj, event)
+
+    def show_dock(self):
+        """Show dock with animation."""
+        if self.auto_hide_state == "visible":
+            return
+
+        if (
+            self.hide_animation
+            and self.hide_animation.state() == QPropertyAnimation.State.Running
+        ):
+            self.hide_animation.stop()
+
+        self.show_animation.setStartValue(self.pos())
+        self.show_animation.setEndValue(self.shown_pos)
+        self.show_animation.start()
+
+        self.auto_hide_state = "visible"
+        logger.debug("Showing dock")
+
+    def start_hide_timer(self):
+        """Start timer before hiding."""
+        self.hide_timer.start(self.config.auto_hide_delay_ms)
+
+    def start_hide(self):
+        """Hide dock with animation."""
+        if self.auto_hide_state == "hidden":
+            return
+
+        if (
+            self.show_animation
+            and self.show_animation.state() == QPropertyAnimation.State.Running
+        ):
+            self.show_animation.stop()
+
+        self.hide_animation.setStartValue(self.pos())
+        self.hide_animation.setEndValue(self.hidden_pos)
+        self.hide_animation.start()
+
+        self.auto_hide_state = "hidden"
+        logger.debug("Hiding dock")
+
     def closeEvent(self, event):
         """Clean up on close."""
-        if hasattr(self, 'task_manager'):
+        if hasattr(self, "task_manager"):
             self.task_manager.stop()
             self.task_manager.wait()  # Wait for thread to finish
         super().closeEvent(event)

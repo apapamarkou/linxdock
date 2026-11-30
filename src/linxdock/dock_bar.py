@@ -11,12 +11,15 @@ from .app_icon import AppIcon
 from .config import DockConfig
 from .context_menu import create_dock_context_menu
 from .desktop_entry import parse_desktop_file
+from .folder_icon import FolderIcon
+from .trash_icon import TrashIcon
 
 logger = logging.getLogger(__name__)
 
 
 class SeparatorWidget(QFrame):
     """Thin vertical line separator."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Separator")
@@ -71,10 +74,23 @@ class DockBar(QWidget):
             else:
                 logger.warning(f"Failed to load pinned app: {desktop_path}")
 
+        # Add folders
+        for folder_name, children in self.config.pinned_folders.items():
+            folder_icon = FolderIcon(folder_name, children, self.config)
+            self.layout.addWidget(folder_icon)
+            logger.info(f"Added folder: {folder_name} with {len(children)} apps")
+
         # Add separator between pinned and running
         if self.pinned_icons:
             self.separator = SeparatorWidget()
             self.layout.addWidget(self.separator)
+
+        # Add stretch spacer before trash
+        self.layout.addStretch(1)
+
+        # Add trash icon (always at end)
+        self.trash_icon = TrashIcon(self.config)
+        self.layout.addWidget(self.trash_icon)
 
         if not self.pinned_icons:
             logger.warning("No pinned apps loaded")
@@ -97,7 +113,9 @@ class DockBar(QWidget):
             return
 
         # Get cursor position in dock bar coordinates
-        cursor_pos = self.mapFromGlobal(hovered_icon.mapToGlobal(hovered_icon.rect().center()))
+        cursor_pos = self.mapFromGlobal(
+            hovered_icon.mapToGlobal(hovered_icon.rect().center())
+        )
         cursor_x = cursor_pos.x()
 
         # Update zoom for all pinned icons
@@ -111,7 +129,7 @@ class DockBar(QWidget):
                 self.config.zoom_factor,
                 self.config.zoom_range,
                 self.config.appearance.icon_spacing,
-                self.config.icon_size
+                self.config.icon_size,
             )
 
             icon.set_zoom_scale(scale)
@@ -141,7 +159,7 @@ class DockBar(QWidget):
                     self.config.zoom_factor,
                     self.config.zoom_range,
                     self.config.appearance.icon_spacing,
-                    self.config.icon_size
+                    self.config.icon_size,
                 )
 
                 icon.set_zoom_scale(scale)
@@ -157,7 +175,9 @@ class DockBar(QWidget):
     def dragEnterEvent(self, event):
         """Accept drag enter if valid MIME type."""
         mime = event.mimeData()
-        if mime.hasFormat("application/x-linxdock-reorder") or mime.hasFormat("application/x-linxpad-desktop-path"):
+        if mime.hasFormat("application/x-linxdock-reorder") or mime.hasFormat(
+            "application/x-linxpad-desktop-path"
+        ):
             event.acceptProposedAction()
             logger.debug("Drag enter accepted")
         else:
@@ -165,8 +185,10 @@ class DockBar(QWidget):
 
     def dragMoveEvent(self, event):
         """Update insertion indicator during drag."""
-        if not (event.mimeData().hasFormat("application/x-linxdock-reorder") or
-                event.mimeData().hasFormat("application/x-linxpad-desktop-path")):
+        if not (
+            event.mimeData().hasFormat("application/x-linxdock-reorder")
+            or event.mimeData().hasFormat("application/x-linxpad-desktop-path")
+        ):
             event.ignore()
             return
 
@@ -189,13 +211,17 @@ class DockBar(QWidget):
 
         if mime.hasFormat("application/x-linxdock-reorder"):
             # Reorder existing pinned app
-            desktop_path = bytes(mime.data("application/x-linxdock-reorder")).decode('utf-8')
+            desktop_path = bytes(mime.data("application/x-linxdock-reorder")).decode(
+                "utf-8"
+            )
             self.reorder_pinned_app(desktop_path, self.insertion_index)
             event.acceptProposedAction()
 
         elif mime.hasFormat("application/x-linxpad-desktop-path"):
             # Pin new app from linxpad
-            desktop_path = bytes(mime.data("application/x-linxpad-desktop-path")).decode('utf-8')
+            desktop_path = bytes(
+                mime.data("application/x-linxpad-desktop-path")
+            ).decode("utf-8")
             self.pin_app(desktop_path, self.insertion_index)
             event.acceptProposedAction()
 
@@ -247,10 +273,13 @@ class DockBar(QWidget):
             return  # No change
 
         # Reorder in config
-        self.config.pinned_apps.insert(new_index, self.config.pinned_apps.pop(old_index))
+        self.config.pinned_apps.insert(
+            new_index, self.config.pinned_apps.pop(old_index)
+        )
 
         # Save config
         from .config import save_config
+
         save_config(self.config)
 
         # Rebuild icon layout
@@ -283,6 +312,7 @@ class DockBar(QWidget):
 
         # Save config
         from .config import save_config
+
         save_config(self.config)
 
         # Rebuild icon layout
@@ -304,6 +334,7 @@ class DockBar(QWidget):
 
         # Save config
         from .config import save_config
+
         save_config(self.config)
 
         # Rebuild icon layout
@@ -320,13 +351,20 @@ class DockBar(QWidget):
 
         self.pinned_icons.clear()
 
+        # Remove folders (they're not in pinned_icons, need to find them)
+        for i in reversed(range(self.layout.count())):
+            widget = self.layout.itemAt(i).widget()
+            if widget and (isinstance(widget, (FolderIcon, TrashIcon))):
+                self.layout.removeWidget(widget)
+                widget.deleteLater()
+
         # Remove separator if it exists
-        if hasattr(self, 'separator'):
+        if hasattr(self, "separator"):
             self.layout.removeWidget(self.separator)
             self.separator.deleteLater()
-            delattr(self, 'separator')
+            delattr(self, "separator")
 
-        # Reload pinned apps
+        # Reload pinned apps (which also adds folders and trash)
         self.load_pinned_apps()
 
     def update_running_apps(self, apps: dict[str, list[int]]):
@@ -348,10 +386,14 @@ class DockBar(QWidget):
 
         # Find unpinned running apps
         pinned_paths = {icon.app_entry.desktop_path for icon in self.pinned_icons}
-        unpinned_running = {path: wids for path, wids in apps.items() if path not in pinned_paths}
+        unpinned_running = {
+            path: wids for path, wids in apps.items() if path not in pinned_paths
+        }
 
         # Remove icons for apps that stopped running
-        current_running_paths = {icon.app_entry.desktop_path for icon in self.running_icons}
+        current_running_paths = {
+            icon.app_entry.desktop_path for icon in self.running_icons
+        }
         for path in list(current_running_paths):
             if path not in unpinned_running:
                 # App stopped, remove icon
@@ -378,6 +420,44 @@ class DockBar(QWidget):
                 self.running_icons.append(icon)
                 logger.info(f"Added running icon: {app_entry.name}")
 
+    def handle_set_badge(self, desktop_path: str, count: int):
+        """Handle D-Bus SetBadge signal.
+
+        Args:
+            desktop_path: .desktop file path
+            count: Badge count (0 to hide)
+        """
+        logger.info(f"Handling SetBadge for {desktop_path}: {count}")
+        for icon in self.pinned_icons + self.running_icons:
+            if icon.app_entry.desktop_path == desktop_path:
+                icon.set_badge_count(count)
+                break
+
+    def handle_set_progress(self, desktop_path: str, progress: float):
+        """Handle D-Bus SetProgress signal.
+
+        Args:
+            desktop_path: .desktop file path
+            progress: Progress value 0.0-1.0 (-1.0 to hide)
+        """
+        logger.info(f"Handling SetProgress for {desktop_path}: {progress}")
+        for icon in self.pinned_icons + self.running_icons:
+            if icon.app_entry.desktop_path == desktop_path:
+                icon.set_progress(progress)
+                break
+
+    def handle_bounce_app(self, desktop_path: str):
+        """Handle D-Bus BounceApp signal.
+
+        Args:
+            desktop_path: .desktop file path
+        """
+        logger.info(f"Handling BounceApp for {desktop_path}")
+        for icon in self.pinned_icons + self.running_icons:
+            if icon.app_entry.desktop_path == desktop_path:
+                icon.start_bounce()
+                break
+
     def paintEvent(self, event):
         """Custom paint: rounded rectangle background + insertion indicator."""
         painter = QPainter(self)
@@ -396,7 +476,7 @@ class DockBar(QWidget):
         painter.drawRoundedRect(
             self.rect(),
             self.config.appearance.border_radius,
-            self.config.appearance.border_radius
+            self.config.appearance.border_radius,
         )
 
         # Draw insertion indicator

@@ -78,7 +78,7 @@ def create_dock_context_menu(dock_bar, parent) -> QMenu:
     menu.addSeparator()
 
     prefs_action = menu.addAction(QIcon.fromTheme("preferences-system"), "Preferences")
-    prefs_action.triggered.connect(lambda: logger.info("TODO: Open preferences"))
+    prefs_action.triggered.connect(lambda: open_preferences_dialog(dock_bar, parent))
 
     menu.addSeparator()
 
@@ -86,6 +86,15 @@ def create_dock_context_menu(dock_bar, parent) -> QMenu:
     about_action.triggered.connect(lambda: logger.info("linxdock v0.1.0"))
 
     return menu
+
+
+def open_preferences_dialog(dock_bar, parent):
+    """Open preferences dialog."""
+    from .preferences import PreferencesDialog
+
+    dialog = PreferencesDialog(dock_bar.config, parent)
+    dialog.config_changed.connect(lambda new_config: logger.info(f"Config changed: {new_config.icon_size}"))
+    dialog.exec()
 
 
 def launch_action_cmd(cmd: str):
