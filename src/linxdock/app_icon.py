@@ -78,17 +78,24 @@ class AppIcon(QWidget):
         # Set fixed size for AppIcon to accommodate max zoom
         # This prevents layout changes during zoom animation
         max_zoom_size = int(self.base_size * self.config.zoom_factor)
-        padding = 4  # Minimal padding for zoom effect
+        padding = 8  # Extra padding to ensure button doesn't clip at max zoom
         
         # Account for label height if labels are shown
         label_height = 0
         if self.config.show_labels:
-            # Estimate label height: font size + spacing
-            label_height = self.config.label_font_size + 2  # 2px spacing from layout
+            # Estimate label height: font size + spacing + margin
+            label_height = self.config.label_font_size + 4  # 2px spacing + 2px margin
         
+        # Widget dimensions ensure button can zoom without clipping
+        # and label (if present) has space below
         widget_width = max_zoom_size + padding
         widget_height = max_zoom_size + padding + label_height
         self.setFixedSize(widget_width, widget_height)
+        
+        logger.debug(
+            f"AppIcon fixed size: {widget_width}x{widget_height} "
+            f"(max_zoom={max_zoom_size}, padding={padding}, label_height={label_height})"
+        )
 
         # App label (optional, based on config)
         if self.config.show_labels:
@@ -132,11 +139,26 @@ class AppIcon(QWidget):
         self.current_scale = scale
         new_size = int(self.base_size * scale)
 
+        # Guard: Verify widget dimensions haven't changed unexpectedly
+        # If Qt's layout overrode our fixed size, center point would shift
+        expected_width = self.minimumWidth() if self.minimumWidth() > 0 else self.width()
+        expected_height = self.minimumHeight() if self.minimumHeight() > 0 else self.height()
+        
+        if abs(self.width() - expected_width) > 2 or abs(self.height() - expected_height) > 2:
+            logger.warning(
+                f"AppIcon size changed unexpectedly: "
+                f"expected {expected_width}x{expected_height}, "
+                f"got {self.width()}x{self.height()}"
+            )
+
         # Compute button position from fixed center of AppIcon widget
         # This prevents drift from accumulated geometry changes
+        # Use integer division for consistency across zoom cycles
         widget_center_x = self.width() // 2
         widget_center_y = self.height() // 2
         
+        # For odd widget dimensions, integer division causes 0.5px truncation
+        # This is acceptable and consistent - button will always return to same position
         new_x = widget_center_x - new_size // 2
         new_y = widget_center_y - new_size // 2
 

@@ -59,6 +59,11 @@ class DockWindow(QMainWindow):
             except dbus.exceptions.DBusException as e:
                 logger.error(f"Failed to emit DockReady: {e}")
 
+        # Monitor screen geometry changes
+        if self.screen():
+            self.screen().geometryChanged.connect(self.handle_screen_geometry_changed)
+            logger.info("Connected to screen geometry change signal")
+
     def setup_window(self):
         """Configure window flags and attributes."""
         from PyQt6.QtGui import QGuiApplication
@@ -121,6 +126,20 @@ class DockWindow(QMainWindow):
         # Use QTimer to ensure layout is finalized
         QTimer.singleShot(0, self.position_dock)
         logger.info("Scheduled post-show repositioning")
+
+    def handle_screen_geometry_changed(self, geometry):
+        """Handle screen geometry changes (resolution, monitor unplug, etc.).
+        
+        Args:
+            geometry: New screen geometry
+        """
+        logger.info(f"Screen geometry changed to {geometry.width()}x{geometry.height()}")
+        # Reposition dock to match new screen dimensions
+        self.position_dock()
+        
+        # If auto-hide is enabled, recalculate hidden position
+        if self.config.auto_hide and hasattr(self, 'hide_animation'):
+            self.setup_auto_hide()
 
     def position_dock(self):
         """Position dock at screen edge based on config."""
