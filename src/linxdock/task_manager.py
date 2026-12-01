@@ -171,14 +171,14 @@ class TaskManager(QThread):
 
         return ""
 
-    def group_windows_by_app(self, windows: list[WindowInfo]) -> dict[str, list[int]]:
+    def group_windows_by_app(self, windows: list[WindowInfo]) -> dict[str, list[tuple[int, str]]]:
         """Group windows by desktop app using the DesktopIndex.
 
         Matching falls back to a small hard-coded map when the index is
         unavailable.
 
         Returns:
-            dict mapping desktop_path to list of window IDs
+            dict mapping desktop_path to list of (window_id, title) tuples
         """
         apps = {}
         for window in windows:
@@ -207,7 +207,7 @@ class TaskManager(QThread):
             if desktop_path and Path(desktop_path).exists():
                 if desktop_path not in apps:
                     apps[desktop_path] = []
-                apps[desktop_path].append(window.window_id)
+                apps[desktop_path].append((window.window_id, window.title))
 
         return apps
 

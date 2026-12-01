@@ -414,7 +414,8 @@ class KWinBackend(QObject):
     def _on_raw(self, json_str: str):
         try:
             windows = json.loads(json_str)
-            apps: dict[str, list[str]] = {}
+            # Map desktop_path -> list of (window_id, title) tuples
+            apps: dict[str, list[tuple[str, str]]] = {}
             active = None
             for w in windows:
                 desktop_path = self._index.match(
@@ -423,8 +424,9 @@ class KWinBackend(QObject):
                     w.get("name", ""),
                 )
                 wid = str(w["id"])
+                title = w.get("caption", "")
                 if desktop_path:
-                    apps.setdefault(desktop_path, []).append(wid)
+                    apps.setdefault(desktop_path, []).append((wid, title))
                 else:
                     logger.debug(
                         f"KWinBackend: unmatched window "

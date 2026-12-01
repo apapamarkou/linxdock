@@ -25,6 +25,7 @@ class AppEntry:
     is_pinned: bool = False
     is_running: bool = False
     window_ids: list[int] = field(default_factory=list)
+    window_titles: dict[str, str] = field(default_factory=dict)  # window_id -> title
     badge_count: int = 0
     progress: float = -1.0
     is_folder: bool = False

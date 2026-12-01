@@ -46,6 +46,15 @@ def _dock_bar_of(widget) -> "object | None":
     return None
 
 
+def _truncate_title(title: str, max_length: int = 40) -> str:
+    """Truncate window title to max_length characters."""
+    if not title:
+        return "Untitled"
+    if len(title) <= max_length:
+        return title
+    return title[:max_length - 1] + "…"
+
+
 def _make_menu_widget(items: list) -> QWidget:
     """Build a plain QWidget vertical menu from a list of (label, callback) or _SEP."""
     w = QWidget()
@@ -258,10 +267,13 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         # Window selection (issue #5)
         if window_count > 1:
             from . import window_control
-            for i, wid in enumerate(app.window_ids, 1):
-                logger.info(f"Window menu: adding Window {i} with ID {wid}")
+            for wid in app.window_ids:
+                # Get window title from window_titles dict, fallback to "Untitled"
+                title = app.window_titles.get(str(wid), "")
+                display_title = _truncate_title(title, 40)
+                logger.info(f"Window menu: adding '{display_title}' with ID {wid}")
                 # Use lambda to ignore the 'checked' parameter from clicked signal
-                items.append((f"Window {i}", lambda checked=False, window_id=wid: window_control.activate_window(window_id), True))
+                items.append((display_title, lambda checked=False, window_id=wid: window_control.activate_window(window_id), True))
             items.append(_SEP)
         
         # Desktop actions (issue #4)
@@ -296,9 +308,12 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     # Window selection (issue #5)
     if window_count > 1:
         from . import window_control
-        for i, wid in enumerate(app.window_ids, 1):
-            logger.info(f"Window menu (X11): adding Window {i} with ID {wid}")
-            win_action = menu.addAction(f"Window {i}")
+        for wid in app.window_ids:
+            # Get window title from window_titles dict, fallback to "Untitled"
+            title = app.window_titles.get(str(wid), "")
+            display_title = _truncate_title(title, 40)
+            logger.info(f"Window menu (X11): adding '{display_title}' with ID {wid}")
+            win_action = menu.addAction(display_title)
             # Lambda to capture window_id and ignore 'checked' parameter
             win_action.triggered.connect(lambda checked=False, window_id=wid: window_control.activate_window(window_id))
         menu.addSeparator()

@@ -596,7 +596,16 @@ class DockBar(QWidget):
             dp = icon.app_entry.desktop_path
             was_running = icon.app_entry.is_running
             icon.app_entry.is_running = dp in apps
-            icon.app_entry.window_ids = apps.get(dp, [])
+            
+            # Extract window IDs and titles from the new format
+            window_info = apps.get(dp, [])
+            if window_info:
+                icon.app_entry.window_ids = [wid for wid, _ in window_info]
+                icon.app_entry.window_titles = {str(wid): title for wid, title in window_info}
+            else:
+                icon.app_entry.window_ids = []
+                icon.app_entry.window_titles = {}
+            
             # Bounce newly-launched apps that were already displayed
             if (not was_running and icon.app_entry.is_running
                     and self.config.bounce_on_launch
@@ -616,12 +625,14 @@ class DockBar(QWidget):
                 (i for i in self.running_icons if i.app_entry.desktop_path == path), None
             )
             if existing:
-                existing.app_entry.window_ids = wids
+                existing.app_entry.window_ids = [wid for wid, _ in wids]
+                existing.app_entry.window_titles = {str(wid): title for wid, title in wids}
                 continue
             app_entry = parse_desktop_file(path)
             if app_entry:
                 app_entry.is_running = True
-                app_entry.window_ids = wids
+                app_entry.window_ids = [wid for wid, _ in wids]
+                app_entry.window_titles = {str(wid): title for wid, title in wids}
                 icon = AppIcon(app_entry, self.config)
                 icon.setParent(self)
                 icon.hide()
