@@ -58,9 +58,13 @@ def parse_desktop_file(path: str) -> AppEntry | None:
         actions = {}
         action_list = entry.get("Actions", list=True) or []
         for action_name in action_list:
-            action_exec = entry.get(f"Desktop Action {action_name}", "Exec")
+            # Get the action name and exec from the Desktop Action group
+            action_display_name = entry.get("Name", group=f"Desktop Action {action_name}")
+            action_exec = entry.get("Exec", group=f"Desktop Action {action_name}")
             if action_exec:
-                actions[action_name] = action_exec
+                # Use the display name if available, otherwise use the action key
+                display_name = action_display_name or action_name
+                actions[display_name] = action_exec
 
         # Get StartupWMClass hint
         startup_wm_class = entry.get("StartupWMClass")

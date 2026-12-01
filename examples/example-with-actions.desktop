@@ -1,0 +1,32 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Example App with Actions
+Comment=Demonstrates desktop entry actions in LinxDock
+Icon=applications-accessories
+Exec=echo "Main application launched"
+Terminal=false
+Categories=Utility;
+
+# Define actions - these will appear in the context menu
+Actions=NewWindow;PrivateMode;Settings;About;
+
+[Desktop Action NewWindow]
+Name=New Window
+Exec=echo "New window launched"
+Icon=window-new
+
+[Desktop Action PrivateMode]
+Name=Private Window
+Exec=echo "Private window launched"
+Icon=view-private
+
+[Desktop Action Settings]
+Name=Settings
+Exec=echo "Settings opened"
+Icon=preferences-system
+
+[Desktop Action About]
+Name=About
+Exec=zenity --info --text="Example application to demonstrate desktop actions in LinxDock"
+Icon=help-about

@@ -204,19 +204,28 @@ def show_properties(app, parent=None):
 
 
 def show_about(parent=None):
-    """Show the About dialog."""
+    """Show the About dialog.
+
+    On Wayland+layer-shell every in-process top-level window is promoted to a
+    full-screen layer surface, so the About dialog runs in a child process
+    (via dialog_runner) where QT_WAYLAND_SHELL_INTEGRATION is unset and the
+    window appears as a normal xdg-shell dialog.
+    On X11 it is shown in-process with native window parenting.
+    """
+    from .layer_shell import layer_shell_active
+
+    if layer_shell_active():
+        from . import __version__
+        from .dialog_runner import spawn_dialog
+
+        spawn_dialog("about", [__version__])
+        logger.info("About dialog spawned in child process")
+        return
+
     from . import __version__
-    from PyQt6.QtGui import QGuiApplication
-    
-    # On Wayland the dock window IS the layer-shell surface; using it as the
-    # QMessageBox parent causes the compositor to size the dialog identically.
-    # Pass None so the dialog is an independent top-level window.
-    dlg_parent = None
-    if QGuiApplication.platformName() != "wayland":
-        dlg_parent = parent  # X11: native parenting is fine
-    
+
     QMessageBox.about(
-        dlg_parent, "About linxdock",
+        parent, "About linxdock",
         f"<b>linxdock</b> v{__version__}<br><br>"
         "A macOS-style dock panel for Linux.<br>"
         "PyQt6 · Wayland layer-shell / X11",

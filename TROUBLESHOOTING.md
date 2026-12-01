@@ -237,3 +237,68 @@ pinned_apps = [
 pip install PyQt6 PyQt6-Qt6 dbus-python PyGObject
 ```
 
+
+
+## Desktop Entry Actions Not Showing in Context Menus
+
+### Issue
+Application context menu actions (like "New Window", "New Private Window" for Firefox) were not appearing in app icon context menus even when defined in the application's `.desktop` file.
+
+### Root Cause
+The desktop entry parser was incorrectly accessing action groups. It was using:
+```python
+entry.get(f"Desktop Action {action_name}", "Exec")
+```
+
+This syntax is invalid for the pyxdg library. The correct way to access keys in a specific group is to use the `group` parameter:
+```python
+entry.get("Exec", group=f"Desktop Action {action_name}")
+```
+
+### Solution (Fixed)
+The parser in `src/linxdock/desktop_entry.py` has been corrected to:
+```python
+# Get the action name and exec from the Desktop Action group
+action_display_name = entry.get("Name", group=f"Desktop Action {action_name}")
+action_exec = entry.get("Exec", group=f"Desktop Action {action_name}")
+if action_exec:
+    # Use the display name if available, otherwise use the action key
+    display_name = action_display_name or action_name
+    actions[display_name] = action_exec
+```
+
+This properly accesses action groups as defined in the [freedesktop.org Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry/1.1/extra-actions.html).
+
+### Desktop File Format
+Actions are defined in desktop files following this structure:
+
+```ini
+[Desktop Entry]
+Name=My Application
+Exec=myapp
+Actions=NewWindow;NewPrivateWindow;
+
+[Desktop Action NewWindow]
+Name=New Window
+Exec=myapp --new-window
+
+[Desktop Action NewPrivateWindow]
+Name=New Private Window
+Exec=myapp --private-window
+```
+
+### How It Works Now
+1. The dock parses the `Actions` key to get action identifiers
+2. For each action, it reads the `[Desktop Action <name>]` group
+3. It extracts the `Name` (display label) and `Exec` (command) from each group
+4. These actions appear in the app icon's context menu
+5. Clicking an action launches the specified command
+
+### Examples
+Common applications with desktop actions:
+- **Firefox**: New Window, New Private Window
+- **Chrome**: New Window, New Incognito Window  
+- **Terminal**: New Window, New Tab
+- **File Manager**: New Window, Open as Administrator
+
+All these actions should now appear correctly in the context menu when right-clicking the app icon.

@@ -1,0 +1,2 @@
+App: Test Browser
+Actions: {'New Window': 'test-browser --new-window', 'New Private Window': 'test-browser --private-window'}

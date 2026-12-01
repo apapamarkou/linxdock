@@ -56,6 +56,32 @@ class DockBar(QWidget):
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
 
+        # Ghost placeholder for drag-reorder.
+        # Instead of drawing a cursor line, we inject a virtual slot into the
+        # layout so the real icons physically slide apart to make room — macOS style.
+        #
+        # _ghost_index             – where the phantom slot sits in pinned-app-slot space
+        # _ghost_slot_width        – current animated width of that phantom slot (0 → base)
+        # _ghost_target_slot_width – target we're interpolating toward
+        # _ghost_pixmap            – the dragged icon's image (None when no drag active)
+        # _ghost_alpha             – opacity of the ghost icon drawn inside the slot
+        # _dragged_desktop_path    – desktop_path of the icon being dragged
+        #                           (its slot is excluded from layout during drag)
+        #
+        # When the ghost moves to a new index, the old slot closes while the new
+        # one opens — producing a smooth slide transition:
+        # _ghost_prev_index        – previous ghost index (closing slot)
+        # _ghost_prev_slot_width   – current width of the closing slot
+        self._ghost_pixmap = None
+        self._ghost_index: int = 0
+        self._ghost_slot_width: float = 0.0
+        self._ghost_target_slot_width: float = 0.0
+        self._ghost_alpha: float = 0.0
+        self._ghost_target_alpha: float = 0.0
+        self._dragged_desktop_path: str | None = None
+        self._ghost_prev_index: int = -1
+        self._ghost_prev_slot_width: float = 0.0
+
         # Cache for the last known running-app dict (restored after _rebuild)
         self._last_running: dict = {}
 
@@ -133,35 +159,92 @@ class DockBar(QWidget):
             return 12
         return self._base
 
-    def _compute_layout(self, scales: list[float]) -> tuple[int, list[int]]:
+    def _compute_layout(self, scales: list[float]) -> tuple:
         """
-        Returns (panel_width, list_of_icon_center_x_in_panel_coords).
+        Returns (panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map).
         panel_coords: x=0 is left edge of panel.
+
+        During a drag:
+        - The dragged icon's slot is excluded entirely (no empty gap at origin).
+        - A phantom slot of _ghost_slot_width is injected at _ghost_index (counted
+          over pinned-app slots, excluding the dragged one).
+        - If the ghost index just changed, a second phantom slot
+          (_ghost_prev_slot_width) is injected at _ghost_prev_index to animate the
+          old gap closing simultaneously.
+
+        real_slot_map[j] gives the original _icon_slots() index for slot j, or
+        -1 when slot j is a ghost slot.
         """
         slots = self._icon_slots()
-        n = len(slots)
         base = self._base
         sp = self._spacing
         pad = self._pad
 
-        # Each slot width = base * scale (scaled icon + neighbours push apart)
-        slot_widths = [max(1, int(self._slot_width(s) * sc)) for s, sc in zip(slots, scales)] if n else []
-        icons_w = sum(slot_widths) + sp * max(n - 1, 0)
+        # Build slot_widths excluding the dragged icon (fix A: no empty gap).
+        slot_widths: list[int] = []
+        real_slot_map: list[int] = []   # -1 for ghost slots
+        for i, (icon, sc) in enumerate(zip(slots, scales)):
+            is_dragged = (
+                self._dragged_desktop_path is not None
+                and hasattr(icon, "app_entry")
+                and icon.app_entry.desktop_path == self._dragged_desktop_path
+            )
+            if is_dragged:
+                continue
+            slot_widths.append(max(1, int(self._slot_width(icon) * sc)))
+            real_slot_map.append(i)
+
+        def _find_insert_at(ghost_index: int) -> int:
+            """Index in the current slot_widths/real_slot_map where a ghost at
+            pinned-app-slot position ghost_index should be inserted.
+            Skips existing ghost sentinel entries (-1) when counting pinned apps."""
+            pinned_app_count = 0
+            for j, orig_i in enumerate(real_slot_map):
+                if orig_i == -1:
+                    continue   # skip previously inserted ghost sentinels
+                if pinned_app_count >= ghost_index:
+                    return j
+                orig_icon = slots[orig_i]
+                if hasattr(orig_icon, "app_entry") and orig_icon in self.pinned_icons:
+                    pinned_app_count += 1
+            return len(slot_widths)
+
+        ghost_slot_pos = -1
+        ghost_prev_slot_pos = -1
+
+        # Inject closing previous ghost slot first (fix B: animated transition).
+        prev_w = int(self._ghost_prev_slot_width)
+        if (prev_w > 0
+                and self._ghost_prev_index >= 0
+                and self._ghost_prev_index != self._ghost_index):
+            insert_at = _find_insert_at(self._ghost_prev_index)
+            slot_widths.insert(insert_at, prev_w)
+            real_slot_map.insert(insert_at, -1)
+            ghost_prev_slot_pos = insert_at
+
+        # Inject current ghost slot.
+        ghost_w = int(self._ghost_slot_width)
+        if ghost_w > 0:
+            insert_at = _find_insert_at(self._ghost_index)
+            slot_widths.insert(insert_at, ghost_w)
+            real_slot_map.insert(insert_at, -1)
+            ghost_slot_pos = insert_at
+
+        icons_w = sum(slot_widths) + sp * max(len(slot_widths) - 1, 0)
 
         # Trash always base size, separated by a larger gap
         trash_gap = sp * 3
         trash_w = base
-
         panel_w = pad + icons_w + trash_gap + trash_w + pad
 
-        # Centre x of each icon slot (in panel coords)
-        centers = []
+        # Centre x of each slot (in panel coords)
+        centers: list[int] = []
         x = pad
         for w in slot_widths:
             centers.append(x + w // 2)
             x += w + sp
 
-        return panel_w, centers
+        return panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map
 
     def _panel_left(self, panel_w: int) -> int:
         """X position of panel left edge within the full-width widget."""
@@ -209,14 +292,26 @@ class DockBar(QWidget):
     def _place_hit_widgets(self):
         """Position icon widgets (shown but transparent) for hit-testing."""
         slots = self._icon_slots()
-        panel_w, centers = self._compute_layout(self._scales)
+        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
         base = self._base
         pad = self._pad
 
+        # real_slot_map[j] = original slots index (or -1 for ghost slots).
+        # Build inverse: slots index → centers index.
+        slots_to_centers: dict[int, int] = {}
+        for j, orig_i in enumerate(real_slot_map):
+            if orig_i != -1:
+                slots_to_centers[orig_i] = j
+
         for i, icon in enumerate(slots):
-            cx = pl + centers[i]
+            if i not in slots_to_centers:
+                # This icon is being dragged; hide its hit-test widget.
+                icon.hide()
+                continue
+            ci = slots_to_centers[i]
+            cx = pl + centers[ci]
             icon.move(cx - base // 2, py + pad)
             icon.resize(base, base)
             icon.show()  # must be visible to receive mouse events
@@ -243,7 +338,7 @@ class DockBar(QWidget):
             self._anim_timer.start()
 
     def _tick(self):
-        """Interpolate current scales toward targets, repaint."""
+        """Interpolate scales, ghost slot width, and ghost alpha each frame."""
         done = True
         for i in range(len(self._scales)):
             diff = self._target_scales[i] - self._scales[i]
@@ -252,6 +347,38 @@ class DockBar(QWidget):
                 done = False
             else:
                 self._scales[i] = self._target_scales[i]
+
+        # Ghost slot width — drives the macOS-style "icons push apart" effect
+        sw_diff = self._ghost_target_slot_width - self._ghost_slot_width
+        if abs(sw_diff) > 0.5:
+            self._ghost_slot_width += sw_diff * 0.15
+            done = False
+        else:
+            self._ghost_slot_width = self._ghost_target_slot_width
+
+        # Ghost icon opacity
+        alpha_diff = self._ghost_target_alpha - self._ghost_alpha
+        if abs(alpha_diff) > 0.01:
+            self._ghost_alpha += alpha_diff * 0.15
+            done = False
+        else:
+            self._ghost_alpha = self._ghost_target_alpha
+
+        # Previous ghost slot closing (fix B: animated slide when index changes)
+        if self._ghost_prev_slot_width > 0.5:
+            self._ghost_prev_slot_width -= self._ghost_prev_slot_width * 0.15
+            done = False
+        else:
+            self._ghost_prev_slot_width = 0.0
+            self._ghost_prev_index = -1
+
+        # When the main slot has fully closed, clear the pixmap
+        if self._ghost_slot_width < 0.5 and self._ghost_target_slot_width == 0.0:
+            self._ghost_pixmap = None
+            self._ghost_slot_width = 0.0
+            self._ghost_alpha = 0.0
+            self._ghost_prev_slot_width = 0.0
+            self._ghost_prev_index = -1
 
         self._place_hit_widgets()
         self.update()
@@ -264,15 +391,26 @@ class DockBar(QWidget):
         if not self.config.zoom_enabled:
             return
         slots = self._icon_slots()
-        panel_w, centers = self._compute_layout(self._scales)
+        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
 
         # cursor in panel coords
         cursor_panel_x = cursor_x_global - self.mapToGlobal(self.rect().topLeft()).x() - pl
 
+        # Build inverse map: slots index → centers index (skipping dragged icon).
+        slots_to_centers: dict[int, int] = {}
+        for j, orig_i in enumerate(real_slot_map):
+            if orig_i != -1:
+                slots_to_centers[orig_i] = j
+
         targets = []
         for i, icon in enumerate(slots):
-            cx = centers[i]
+            if i not in slots_to_centers:
+                # Dragged icon is excluded from layout; use last known scale.
+                targets.append(self._scales[i] if i < len(self._scales) else 1.0)
+                continue
+            ci = slots_to_centers[i]
+            cx = centers[ci]
             s = compute_zoom_scale(
                 cursor_panel_x, cx,
                 self.config.zoom_factor,
@@ -306,7 +444,7 @@ class DockBar(QWidget):
         """
         gp = QCursor.pos()
         lp = self.mapFromGlobal(gp)
-        panel_w, _ = self._compute_layout(self._scales)
+        panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
         in_panel = (pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h)
@@ -324,7 +462,7 @@ class DockBar(QWidget):
         # Only reset zoom if cursor truly left the panel area (not just moved to a child widget)
         gp = QCursor.pos()
         lp = self.mapFromGlobal(gp)
-        panel_w, _ = self._compute_layout(self._scales)
+        panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
         in_panel = (pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h)
@@ -390,17 +528,27 @@ class DockBar(QWidget):
         slots = self._icon_slots()
         if not slots:
             return None
-        panel_w, centers = self._compute_layout(self._scales)
+        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         if x < pl or x > pl + panel_w:
             return None
         base = self._base
         best_icon = None
         best_dist = float("inf")
+
+        # Build inverse map: slots index → centers index.
+        slots_to_centers: dict[int, int] = {}
+        for j, orig_i in enumerate(real_slot_map):
+            if orig_i != -1:
+                slots_to_centers[orig_i] = j
+
         for i, icon in enumerate(slots):
             if isinstance(icon, SeparatorIcon):
                 continue
-            cx = pl + centers[i]
+            if i not in slots_to_centers:
+                continue   # dragged icon excluded from layout
+            ci = slots_to_centers[i]
+            cx = pl + centers[ci]
             dist = abs(x - cx)
             if dist < best_dist and dist <= base // 2 + 8:
                 best_dist = dist
@@ -417,7 +565,7 @@ class DockBar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
         slots = self._icon_slots()
-        panel_w, centers = self._compute_layout(self._scales)
+        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset  # top of panel within widget
         base = self._base
@@ -438,10 +586,20 @@ class DockBar(QWidget):
         # ---- Icons ----
         icon_baseline = py + pad + base  # bottom of icon slot
 
+        # Build inverse map: slots index → centers index (excludes dragged icon).
+        slots_to_centers: dict[int, int] = {}
+        for j, orig_i in enumerate(real_slot_map):
+            if orig_i != -1:
+                slots_to_centers[orig_i] = j
+
         for i, icon in enumerate(slots):
+            if i not in slots_to_centers:
+                continue   # dragged icon: slot excluded from layout, don't paint
+
+            ci = slots_to_centers[i]
             scale = self._scales[i]
             scaled = int(base * scale)
-            cx = pl + centers[i]  # centre x in widget coords
+            cx = pl + centers[ci]  # centre x in widget coords
 
             bounce = 0
             if hasattr(icon, "bounceOffset"):
@@ -452,7 +610,7 @@ class DockBar(QWidget):
 
             if isinstance(icon, SeparatorIcon):
                 # Thin vertical separator line
-                painter.setPen(QPen(QColor(255, 255, 255, 70), 2))
+                painter.setPen(QPen(QColor(255, 255, 255, 30), 1))
                 painter.drawLine(cx, py + 10, cx, py + self.panel_h - 10)
                 continue
 
@@ -514,27 +672,41 @@ class DockBar(QWidget):
         # ---- Trash ----
         if self.trash_icon:
             trash_x = pl + panel_w - pad - base
+            # Separator line between unpinned apps (or pinned if no unpinned) and trash
+            if slots:  # only draw if there are any icons to the left
+                trash_gap = self._spacing * 3
+                sep_x = trash_x - trash_gap // 2
+                painter.setPen(QPen(QColor(255, 255, 255, 30), 1))
+                painter.drawLine(sep_x, py + 10, sep_x, py + self.panel_h - 10)
             painter.drawPixmap(QRect(trash_x, icon_baseline - base, base, base),
                                self.trash_icon._pixmap)
 
-        # ---- Insertion indicator ----
-        if self.insertion_index is not None:
-            app_centers = [
-                pl + centers[i]
-                for i, icon in enumerate(self.pinned_icons)
-                if hasattr(icon, "app_entry")
-            ]
-            if app_centers:
-                painter.setPen(QPen(QColor(255, 255, 255, 180), 2))
-                idx = self.insertion_index
-                if idx <= 0:
-                    ix = app_centers[0] - base // 2 - 3
-                elif idx >= len(app_centers):
-                    ix = app_centers[-1] + base // 2 + 3
-                else:
-                    ix = (app_centers[idx - 1] + base // 2 +
-                          app_centers[idx] - base // 2) // 2
-                painter.drawLine(ix, py + 4, ix, py + self.panel_h - 4)
+        # ---- Ghost drag placeholder ----
+        # The ghost slot is already baked into centers[] by _compute_layout.
+        # We just draw the ghost icon (semi-transparent) at that slot's position.
+        if self._ghost_pixmap is not None and self._ghost_alpha > 0.01 and ghost_slot_pos >= 0:
+            ghost_slot_w = int(self._ghost_slot_width)
+            ghost_draw_size = min(ghost_slot_w, base)  # scales up from 0 as the slot opens
+            if ghost_draw_size > 4:
+                gcx = pl + centers[ghost_slot_pos]
+                gx = gcx - ghost_draw_size // 2
+                gy = icon_baseline - ghost_draw_size
+
+                painter.save()
+
+                # Soft rounded background tile (grey-blue, like macOS placeholder)
+                painter.setOpacity(self._ghost_alpha * 0.45)
+                bubble_col = QColor(190, 190, 210, 230)
+                br = ghost_draw_size // 5
+                painter.setPen(QPen(QColor(255, 255, 255, 50), 1))
+                painter.setBrush(QBrush(bubble_col))
+                painter.drawRoundedRect(gx, gy, ghost_draw_size, ghost_draw_size, br, br)
+
+                # Ghost icon on top — full icon faded to ~55% opacity
+                painter.setOpacity(self._ghost_alpha * 0.55)
+                painter.drawPixmap(QRect(gx, gy, ghost_draw_size, ghost_draw_size), self._ghost_pixmap)
+
+                painter.restore()
 
         # ---- Hover name label (drawn on the DockBar surface above each icon) ----
         # Drawn last so it appears on top of everything else.
@@ -543,8 +715,11 @@ class DockBar(QWidget):
                 continue
             if not hasattr(icon, "app_entry"):
                 continue
+            if i not in slots_to_centers:
+                continue   # dragged icon excluded
 
-            cx = pl + centers[i]
+            ci = slots_to_centers[i]
+            cx = pl + centers[ci]
 
             name = icon.app_entry.name
             f = painter.font()
@@ -580,7 +755,7 @@ class DockBar(QWidget):
     # ------------------------------------------------------------------ #
 
     def sizeHint(self):
-        panel_w, _ = self._compute_layout([1.0] * len(self._icon_slots()))
+        panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout([1.0] * len(self._icon_slots()))
         return QSize(panel_w, self.panel_h + self.zoom_overflow)
 
     # ------------------------------------------------------------------ #
@@ -830,6 +1005,34 @@ class DockBar(QWidget):
         if mime.hasFormat("application/x-linxdock-reorder") or \
                 mime.hasFormat("application/x-linxpad-desktop-path"):
             event.acceptProposedAction()
+            # Find the pixmap of the icon being dragged so we can render a ghost
+            ghost_pixmap = None
+            if mime.hasFormat("application/x-linxdock-reorder"):
+                dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
+                for icon in self.pinned_icons:
+                    if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
+                        ghost_pixmap = icon._pixmap
+                        break
+            elif mime.hasFormat("application/x-linxpad-desktop-path"):
+                dp = bytes(mime.data("application/x-linxpad-desktop-path")).decode("utf-8")
+                for icon in self.pinned_icons + self.running_icons:
+                    if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
+                        ghost_pixmap = icon._pixmap
+                        break
+                if ghost_pixmap is None:
+                    # Try to load the icon from the desktop file directly
+                    from .desktop_entry import parse_desktop_file
+                    from .icon_theme import get_icon
+                    from PyQt6.QtCore import QSize
+                    entry = parse_desktop_file(dp)
+                    if entry:
+                        ghost_pixmap = get_icon(entry.icon_name, self.config.icon_size).pixmap(
+                            QSize(self.config.icon_size, self.config.icon_size)
+                        )
+            idx = self._get_drop_index(event.position().toPoint().x())
+            self.insertion_index = idx
+            if ghost_pixmap is not None:
+                self._start_ghost(ghost_pixmap, idx, dp)
         else:
             event.ignore()
 
@@ -838,12 +1041,16 @@ class DockBar(QWidget):
                 event.mimeData().hasFormat("application/x-linxpad-desktop-path")):
             event.ignore()
             return
-        self.insertion_index = self._get_drop_index(event.position().toPoint().x())
+        new_idx = self._get_drop_index(event.position().toPoint().x())
+        if new_idx != self.insertion_index:
+            self.insertion_index = new_idx
+            self._update_ghost(new_idx)
         self.update()
         event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
         self.insertion_index = None
+        self._stop_ghost()
         self.update()
         super().dragLeaveEvent(event)
 
@@ -860,11 +1067,29 @@ class DockBar(QWidget):
         else:
             event.ignore()
         self.insertion_index = None
+        self._stop_ghost()
         self.update()
 
     def _get_drop_index(self, widget_x: int) -> int:
-        """Pinned-app insertion index for a drop at widget_x."""
-        panel_w, centers = self._compute_layout(self._scales)
+        """Pinned-app insertion index for a drop at widget_x.
+
+        Always computed against the base layout (no ghost slots injected) so the
+        hit-test zones stay stable regardless of the animated slot widths.
+        The dragged icon is included in this calculation so its original slot
+        contributes to the drop zone boundaries.
+        """
+        saved_w = self._ghost_slot_width
+        saved_prev_w = self._ghost_prev_slot_width
+        saved_path = self._dragged_desktop_path
+        # Temporarily suppress ghosts and dragged-exclusion for a clean base layout.
+        self._ghost_slot_width = 0.0
+        self._ghost_prev_slot_width = 0.0
+        self._dragged_desktop_path = None
+        panel_w, centers, _gsp, _pgsp, _rsm = self._compute_layout(self._scales)
+        self._ghost_slot_width = saved_w
+        self._ghost_prev_slot_width = saved_prev_w
+        self._dragged_desktop_path = saved_path
+
         pl = self._panel_left(panel_w)
         idx = 0
         for i, icon in enumerate(self.pinned_icons):
@@ -875,6 +1100,52 @@ class DockBar(QWidget):
         else:
             idx = sum(1 for ic in self.pinned_icons if hasattr(ic, "app_entry"))
         return idx
+
+    # ------------------------------------------------------------------ #
+    #  Ghost drag-placeholder helpers
+    # ------------------------------------------------------------------ #
+
+    def _start_ghost(self, pixmap, insertion_index: int, dragged_path: str | None = None):
+        """Begin the macOS-style ghost: open a slot at insertion_index."""
+        self._ghost_pixmap = pixmap
+        self._ghost_index = insertion_index
+        self._ghost_slot_width = 0.0          # slot starts closed
+        self._ghost_target_slot_width = float(self._base)  # animate open to full icon size
+        self._ghost_alpha = 0.0
+        self._ghost_target_alpha = 1.0
+        self._ghost_prev_index = -1
+        self._ghost_prev_slot_width = 0.0
+        self._dragged_desktop_path = dragged_path
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+
+    def _update_ghost(self, insertion_index: int):
+        """Move the ghost slot to a new insertion index with an animated transition.
+
+        The old slot starts closing while the new slot opens — producing a smooth
+        slide effect (fix B).
+        """
+        if insertion_index == self._ghost_index:
+            return
+        # Hand the current slot width off to the previous-slot closing animation.
+        self._ghost_prev_index = self._ghost_index
+        self._ghost_prev_slot_width = self._ghost_slot_width
+        # Open a fresh slot at the new index.
+        self._ghost_index = insertion_index
+        self._ghost_slot_width = 0.0
+        self._ghost_target_slot_width = float(self._base)
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+
+    def _stop_ghost(self):
+        """Animate the ghost slot closed, then remove it."""
+        self._ghost_target_slot_width = 0.0
+        self._ghost_target_alpha = 0.0
+        self._ghost_prev_slot_width = 0.0
+        self._ghost_prev_index = -1
+        self._dragged_desktop_path = None
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
 
     # ------------------------------------------------------------------ #
     #  D-Bus handlers

@@ -53,6 +53,20 @@ def run_foldername(existing: list[str]) -> None:
     _emit(ask_folder_name(None, existing=existing))
 
 
+def run_about(version: str) -> None:
+    """Show the About dialog as a normal xdg-shell window."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    QMessageBox.about(
+        None,
+        "About linxdock",
+        f"<b>linxdock</b> v{version}<br><br>"
+        "A macOS-style dock panel for Linux.<br>"
+        "PyQt6 · Wayland layer-shell / X11",
+    )
+    _emit(True)
+
+
 def run_preferences() -> None:
     """Show the Preferences dialog; the dock applies the saved config file."""
     from .config import load_config
@@ -93,6 +107,10 @@ def main(argv=None) -> int:
         return 0
     if dialog == "preferences":
         run_preferences()
+        return 0
+    if dialog == "about":
+        version = argv[1] if len(argv) > 1 else ""
+        run_about(version)
         return 0
 
     print(f"unknown dialog: {dialog}", file=sys.stderr)

@@ -218,7 +218,7 @@ class DockWindow(QWidget):
         _, zoom_overflow, win_h = self._dock_sizes()
         screen_w = screen.geometry().width()
 
-        panel_w, _ = self.dock_bar._compute_layout([1.0] * len(self.dock_bar._icon_slots()))
+        panel_w, _, _gsp, _pgsp, _rsm = self.dock_bar._compute_layout([1.0] * len(self.dock_bar._icon_slots()))
         pl = self.dock_bar._panel_left(panel_w)
         zoom_factor = self.config.zoom_factor
         w = min(int(panel_w * zoom_factor), screen_w)

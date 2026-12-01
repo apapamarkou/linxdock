@@ -2,6 +2,18 @@
 
 A macOS-style dock panel for Linux.
 
+## Features
+
+- **Application Launcher** - Pin favorite apps and launch them with a click
+- **Window Management** - Shows running apps with dot indicators
+- **Desktop Actions** - Quick access to app actions (New Window, Private Mode, etc.) via context menus
+- **Window Previews** - Hover over icons to see window thumbnails
+- **Multi-Window Support** - Right-click to select specific windows when an app has multiple
+- **Zoom Animation** - Icons smoothly zoom on hover (configurable)
+- **Auto-hide** - Optionally hide the dock when not in use
+- **Wayland & X11** - Native support for both display servers
+- **Themeable** - Respects system icon themes
+
 ## Quick Start
 
 ```bash
