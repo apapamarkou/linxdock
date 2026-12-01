@@ -1,5 +1,34 @@
 # LinxDock Troubleshooting Guide
 
+## Window Selection from Context Menu
+
+### Issue
+When right-clicking an app with multiple windows, the context menu shows "Window 1", "Window 2", etc. Clicking these menu items should raise and focus the selected window, but on some systems (particularly Wayland) the window may not come forward.
+
+### Root Cause
+The overlay popup menu (layer-shell surface) may interfere with window activation if the activation happens before the popup closes. The popup is on top of all windows and may prevent the activated window from coming to the foreground.
+
+### Solution (Implemented)
+Window activation is now deferred by 50ms using `QTimer.singleShot()`. This ensures:
+1. User clicks menu item
+2. Popup closes immediately
+3. 50ms delay passes
+4. Window activation happens (popup is now gone)
+5. Window successfully comes to foreground
+
+This fix applies to both:
+- Wayland overlay menu (layer-shell surface)
+- X11 native QMenu
+
+### Testing
+To test this fix:
+1. Launch an app with multiple windows (e.g., Firefox with multiple windows)
+2. Right-click the app icon in the dock
+3. Select one of the "Window N" items
+4. The selected window should now properly come to the foreground
+
+---
+
 ## ⚠️ CRITICAL ISSUE: Clicking running app icons doesn't activate windows (UNSOLVED)
 
 ### Symptoms

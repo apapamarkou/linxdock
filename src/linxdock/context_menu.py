@@ -254,10 +254,22 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         if not app.is_running:
             items.append(("Launch", icon_widget.launch_app, True))
             items.append(_SEP)
+        
+        # Window selection (issue #5)
+        if window_count > 1:
+            from . import window_control
+            for i, wid in enumerate(app.window_ids, 1):
+                logger.info(f"Window menu: adding Window {i} with ID {wid}")
+                # Use lambda to ignore the 'checked' parameter from clicked signal
+                items.append((f"Window {i}", lambda checked=False, window_id=wid: window_control.activate_window(window_id), True))
+            items.append(_SEP)
+        
+        # Desktop actions (issue #4)
         for action_name, exec_cmd in app.actions.items():
             items.append((action_name, lambda checked=False, cmd=exec_cmd: launch_action_cmd(cmd), True))
         if app.actions:
             items.append(_SEP)
+        
         if app.is_pinned:
             items.append(("Unpin from Dock", _unpin, True))
         else:
@@ -273,17 +285,31 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         _show_overlay_menu(items, anchor, icon_widget, dock_window=dock_window)
         logger.info("overlay popup: icon context menu")
         return None
+    
     logger.info("native popup: icon context menu")
     menu = QMenu(parent)
     if not app.is_running:
         launch_action = menu.addAction(QIcon.fromTheme("system-run"), "Launch")
         launch_action.triggered.connect(icon_widget.launch_app)
         menu.addSeparator()
+    
+    # Window selection (issue #5)
+    if window_count > 1:
+        from . import window_control
+        for i, wid in enumerate(app.window_ids, 1):
+            logger.info(f"Window menu (X11): adding Window {i} with ID {wid}")
+            win_action = menu.addAction(f"Window {i}")
+            # Lambda to capture window_id and ignore 'checked' parameter
+            win_action.triggered.connect(lambda checked=False, window_id=wid: window_control.activate_window(window_id))
+        menu.addSeparator()
+    
+    # Desktop actions (issue #4)
     for action_name, exec_cmd in app.actions.items():
         action = menu.addAction(action_name)
         action.triggered.connect(lambda checked, cmd=exec_cmd: launch_action_cmd(cmd))
     if app.actions:
         menu.addSeparator()
+    
     if app.is_pinned:
         pin_action = menu.addAction(QIcon.fromTheme("list-remove"), "Unpin from Dock")
         pin_action.triggered.connect(_unpin)
@@ -389,7 +415,6 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
         items = [
             ("Add Application...", _add_app, True),
             ("Add Folder...", _add_fld, True),
-            ("Add Separator", _add_sep, True),
             _SEP,
             ("Preferences", _prefs, True),
             _SEP,
@@ -406,9 +431,7 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
     add_app_action = menu.addAction(QIcon.fromTheme("list-add"), "Add Application...")
     add_app_action.triggered.connect(_add_app)
     add_folder_action = menu.addAction(QIcon.fromTheme("folder-new"), "Add Folder...")
-    add_folder_action.triggered.connect(_add_folder)
-    add_sep_action = menu.addAction(QIcon.fromTheme("view-separator"), "Add Separator")
-    add_sep_action.triggered.connect(_add_sep)
+    add_folder_action.triggered.connect(_add_fld)
     menu.addSeparator()
     prefs_action = menu.addAction(QIcon.fromTheme("preferences-system"), "Preferences")
     prefs_action.triggered.connect(_prefs)

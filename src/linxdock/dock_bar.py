@@ -2,7 +2,7 @@
 
 import logging
 
-from PyQt6.QtCore import QRect, QSize, Qt, QTimer
+from PyQt6.QtCore import QRect, QSize, Qt, QTimer, QEasingCurve
 from PyQt6.QtGui import QBrush, QColor, QCursor, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
@@ -99,7 +99,26 @@ class DockBar(QWidget):
         return self.config.icon_size
 
     def _icon_slots(self) -> list:
-        return list(self.pinned_icons) + list(self.running_icons)
+        """Return list of all icons with auto-inserted separators between sections."""
+        slots = []
+        
+        # Pinned apps and folders
+        pinned_items = [icon for icon in self.pinned_icons if not isinstance(icon, SeparatorIcon)]
+        if pinned_items:
+            slots.extend(pinned_items)
+        
+        # Auto-separator between pinned and unpinned if both exist
+        if pinned_items and self.running_icons:
+            sep = SeparatorIcon()
+            sep.setParent(self)
+            sep.hide()
+            slots.append(sep)
+        
+        # Unpinned running apps
+        if self.running_icons:
+            slots.extend(self.running_icons)
+        
+        return slots
 
     def _all_icons(self) -> list:
         return self._icon_slots() + ([self.trash_icon] if self.trash_icon else [])
@@ -154,11 +173,8 @@ class DockBar(QWidget):
 
     def load_icons(self):
         for desktop_path in self.config.pinned_apps:
+            # Skip separator tokens - they're now auto-inserted
             if desktop_path == SEPARATOR_TOKEN:
-                sep = SeparatorIcon()
-                sep.setParent(self)
-                sep.hide()
-                self.pinned_icons.append(sep)
                 continue
             app_entry = parse_desktop_file(desktop_path)
             if app_entry:
@@ -638,10 +654,15 @@ class DockBar(QWidget):
         app_entry = parse_desktop_file(desktop_path)
         if not app_entry:
             return
+        
+        # If pinning a currently running unpinned app (index is None),
+        # add it to the end of pinned apps area
         if index is None:
+            # Find the last non-separator position
             self.config.pinned_apps.append(desktop_path)
         else:
             self.config.pinned_apps.insert(index, desktop_path)
+        
         from .config import save_config
         save_config(self.config)
         self._rebuild()
@@ -720,7 +741,41 @@ class DockBar(QWidget):
         self.config.pinned_apps.insert(list_index, self.config.pinned_apps.pop(old))
         from .config import save_config
         save_config(self.config)
+        
+        # Animate the reorder instead of instant rebuild
+        self._animate_reorder()
+        
+    def _animate_reorder(self):
+        """Smoothly animate icon positions after reordering."""
+        from PyQt6.QtCore import QPropertyAnimation, QParallelAnimationGroup, QPoint
+        
+        # Store current positions
+        old_positions = {}
+        for icon in self.pinned_icons:
+            if hasattr(icon, 'app_entry'):
+                old_positions[icon] = icon.pos()
+        
+        # Rebuild to get new order
         self._rebuild()
+        
+        # Animate from old to new positions
+        animations = QParallelAnimationGroup(self)
+        for icon in self.pinned_icons:
+            if icon in old_positions and hasattr(icon, 'app_entry'):
+                old_pos = old_positions[icon]
+                new_pos = icon.pos()
+                if old_pos != new_pos:
+                    anim = QPropertyAnimation(icon, b"pos")
+                    anim.setDuration(250)
+                    anim.setStartValue(old_pos)
+                    anim.setEndValue(new_pos)
+                    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+                    animations.addAnimation(anim)
+        
+        if animations.animationCount() > 0:
+            animations.start()
+        
+        self.update()
 
     def _rebuild(self):
         for icon in self.pinned_icons:

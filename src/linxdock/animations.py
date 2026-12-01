@@ -45,12 +45,12 @@ def create_bounce_animation(widget: QWidget, height: int = 20) -> QSequentialAni
         down.setEasingCurve(QEasingCurve.Type.InQuad)
         return up, down
 
-    # First bounce (full height)
-    b1u, b1d = _leg(height, 100, 100)
+    # First bounce (full height, slower)
+    b1u, b1d = _leg(height, 250, 250)
     # Second bounce (2/3 height)
-    b2u, b2d = _leg(int(height * 0.67), 80, 80)
+    b2u, b2d = _leg(int(height * 0.67), 200, 200)
     # Third bounce (1/3 height)
-    b3u, b3d = _leg(int(height * 0.33), 60, 60)
+    b3u, b3d = _leg(int(height * 0.33), 150, 150)
 
     # Add all to sequence
     group.addAnimation(b1u)

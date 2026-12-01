@@ -135,7 +135,7 @@ class AppIcon(QWidget):
         ):
             return
 
-        self.bounce_animation = create_bounce_animation(self, height=20)
+        self.bounce_animation = create_bounce_animation(self, height=35)
         self.bounce_animation.start()
         logger.debug(f"Started bounce animation for {self.app_entry.name}")
 
