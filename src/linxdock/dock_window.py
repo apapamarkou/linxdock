@@ -1,14 +1,17 @@
 """Main dock window."""
 
 import logging
+import os
+import subprocess
 
 from PyQt6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
-from PyQt6.QtGui import QScreen
-from PyQt6.QtWidgets import QApplication, QMainWindow
+from PyQt6.QtGui import QRegion
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from .config import DockConfig
 from .dbus_service import register_dbus_service
 from .dock_bar import DockBar
+from .layer_shell import apply_layer_shell
 from .task_manager import TaskManager
 
 try:
@@ -20,312 +23,287 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
-class DockWindow(QMainWindow):
-    """Main dock window (frameless, always-on-top, transparent)."""
+class DockWindow(QWidget):
+    """Main dock window — full-width transparent, panel drawn centred."""
 
     def __init__(self, config: DockConfig):
         super().__init__()
         self.config = config
+        self.layer_shell_active = False
         self.setup_window()
-        self.setup_ui()
-        # Note: position_dock() is called in showEvent after window is fully realized
 
-        # Auto-hide setup (but don't start hidden)
-        self.auto_hide_state = "visible"  # 'visible' | 'hidden'
+        self.dock_bar = DockBar(self, config)
+
+        # Apply layer-shell before first show() — properties are read at surface creation
+        if self.use_layer_shell:
+            self.winId()  # force native QWindow creation so windowHandle() is not None
+            panel_h, zoom_overflow, win_h = self._dock_sizes()
+            ok = apply_layer_shell(
+                self.windowHandle(),
+                self.config.position,
+                exclusive_zone=panel_h,
+                size=(0, win_h),
+            )
+            self.layer_shell_active = ok
+
+        self.auto_hide_state = "visible"
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
         self.hide_timer.timeout.connect(self.start_hide)
         self.show_animation = None
         self.hide_animation = None
 
-        # Setup auto-hide animations (but don't activate yet)
         if self.config.auto_hide:
-            self.setup_auto_hide()
-            # Start visible, only hide after delay
-            QTimer.singleShot(2000, lambda: self.start_hide_timer() if self.config.auto_hide else None)
+            QTimer.singleShot(2000, self._init_auto_hide)
 
-        # Start task manager
-        self.task_manager = TaskManager(self)
-        self.task_manager.running_apps_changed.connect(self.handle_running_apps_changed)
-        self.task_manager.start()
-        logger.info("Task manager started")
+        self.task_manager = None
+        self.kwin_backend = None
 
-        # Register D-Bus service
+        from PyQt6.QtGui import QGuiApplication
+        is_kde = "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+        if self.is_wayland and is_kde:
+            self._start_kwin_backend()
+        else:
+            self.task_manager = TaskManager(self)
+            self.task_manager.running_apps_changed.connect(self._on_running_apps_changed)
+            self.task_manager.start()
+
         self.dbus_service = register_dbus_service(self.dock_bar)
         if self.dbus_service:
-            # Emit DockReady signal
             try:
                 self.dbus_service.DockReady()
-            except dbus.exceptions.DBusException as e:
-                logger.error(f"Failed to emit DockReady: {e}")
+            except Exception:
+                pass
 
-        # Monitor screen geometry changes
         if self.screen():
-            self.screen().geometryChanged.connect(self.handle_screen_geometry_changed)
-            logger.info("Connected to screen geometry change signal")
+            self.screen().geometryChanged.connect(lambda _: self.position_dock())
+
+    def _start_kwin_backend(self):
+        """Start KWinBackend for KDE Plasma 6 Wayland."""
+        try:
+            from .desktop_entry import DesktopIndex
+            from .kwin_backend import KWinBackend
+            from . import window_control
+            index = DesktopIndex()
+            self.kwin_backend = KWinBackend(index, self)
+            self.kwin_backend.windows_changed.connect(self._on_running_apps_changed)
+            window_control.window_backend = self.kwin_backend
+            self.kwin_backend.start()
+            logger.info("KWinBackend started for KDE Wayland")
+        except Exception as e:
+            logger.warning(f"KWinBackend failed to start: {e}; falling back to TaskManager")
+            self.kwin_backend = None
+            self.task_manager = TaskManager(self)
+            self.task_manager.running_apps_changed.connect(self._on_running_apps_changed)
+            self.task_manager.start()
 
     def setup_window(self):
-        """Configure window flags and attributes."""
         from PyQt6.QtGui import QGuiApplication
-        
-        # Detect platform
-        platform = QGuiApplication.platformName()
-        is_wayland = platform == "wayland"
-        logger.info(f"Detected platform: {platform}")
-        
-        # Base flags for both platforms
-        flags = (
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool  # Don't show in taskbar
-        )
-        
-        # Platform-specific flags
-        if is_wayland:
-            # On Wayland, use ToolTip type for edge positioning
-            # Popup would work but may steal focus
-            flags |= Qt.WindowType.ToolTip
-            logger.info("Using Wayland-compatible window flags (ToolTip)")
-        else:
-            # On X11, use bypass hint for dock behavior
-            flags |= Qt.WindowType.X11BypassWindowManagerHint
-            logger.info("Using X11 window flags (BypassWindowManagerHint)")
-        
-        self.setWindowFlags(flags)
+        self.is_wayland = QGuiApplication.platformName() == "wayland"
+        is_gnome = "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+        self.use_layer_shell = self.is_wayland and not is_gnome
 
-        # Transparent background (same for both platforms)
+        if not self.is_wayland:
+            # X11: keep original flags exactly
+            flags = (
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowStaysOnTopHint
+                | Qt.WindowType.Tool
+                | Qt.WindowType.X11BypassWindowManagerHint
+            )
+        elif self.use_layer_shell:
+            # Wayland + layer-shell: FramelessHint only; layer-shell controls stacking
+            flags = Qt.WindowType.FramelessWindowHint
+        else:
+            # Wayland + GNOME fallback: best-effort normal window
+            flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+
+        self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
-        # Set window opacity
-        self.setWindowOpacity(self.config.transparency)
-
-        logger.info("Window flags and attributes set")
-
-    def setup_ui(self):
-        """Create dock bar widget."""
-        self.dock_bar = DockBar(self, self.config)
-        self.setCentralWidget(self.dock_bar)
-        
-        # Ensure minimum size
-        min_width = max(200, self.config.icon_size * 2)
-        min_height = max(60, self.config.icon_size + 20)
-        self.setMinimumSize(min_width, min_height)
-        
-        logger.info("Dock bar created")
+    def _dock_sizes(self) -> tuple:
+        """Return (panel_h, zoom_overflow, win_h)."""
+        panel_h = self.config.icon_size + self.config.appearance.padding * 2
+        zoom_overflow = int(self.config.icon_size * (self.config.zoom_factor - 1.0)) + 8
+        return panel_h, zoom_overflow, panel_h + zoom_overflow
 
     def showEvent(self, event):
-        """Reposition dock after show to ensure correct placement."""
         super().showEvent(event)
-        # Reposition on every show to handle screen geometry changes
-        # (resolution change, monitor unplug, minimize/restore)
-        # This is needed because X11BypassWindowManagerHint may not honor
-        # setGeometry before show()
-        
-        # Use QTimer to ensure layout is finalized
-        QTimer.singleShot(0, self.position_dock)
-        logger.info("Scheduled post-show repositioning")
-
-    def handle_screen_geometry_changed(self, geometry):
-        """Handle screen geometry changes (resolution, monitor unplug, etc.).
-        
-        Args:
-            geometry: New screen geometry
-        """
-        logger.info(f"Screen geometry changed to {geometry.width()}x{geometry.height()}")
-        # Reposition dock to match new screen dimensions
-        self.position_dock()
-        
-        # If auto-hide is enabled, recalculate hidden position
-        if self.config.auto_hide and hasattr(self, 'hide_animation'):
-            self.setup_auto_hide()
+        # position_dock needs winId to exist for strut; schedule after show
+        QTimer.singleShot(50, self.position_dock)
 
     def position_dock(self):
-        """Position dock at screen edge based on config."""
-        # Get primary screen
-        screen = self.screen()
+        screen = self.screen() or QApplication.primaryScreen()
         if not screen:
-            screen = (
-                QScreen.primaryScreen() if hasattr(QScreen, "primaryScreen") else None
-            )
-        if not screen:
-            logger.error("No screen found")
             return
 
-        geometry = screen.geometry()
-        logger.info(f"Screen geometry: {geometry.width()}x{geometry.height()} at ({geometry.x()}, {geometry.y()})")
+        geo = screen.geometry()
+        panel_h, zoom_overflow, win_h = self._dock_sizes()
 
-        # Calculate dock size based on content
-        # For bottom/top: width is content-based, height is icon area
-        # For left/right: width is icon area, height is full screen
-        icon_area = self.config.icon_size + (self.config.appearance.padding * 2) + 20
-        
-        # Get the dock bar's size hint for content-based sizing
-        self.dock_bar.adjustSize()
-        content_size = self.dock_bar.sizeHint()
-        
-        if self.config.position == "bottom":
-            # Content-based width, centered horizontally
-            dock_width = max(content_size.width(), 200)  # Minimum 200px
-            dock_height = icon_area
-            dock_x = geometry.x() + (geometry.width() - dock_width) // 2  # Center horizontally
-            dock_y = geometry.y() + geometry.height() - dock_height
-        elif self.config.position == "top":
-            dock_width = max(content_size.width(), 200)
-            dock_height = icon_area
-            dock_x = geometry.x() + (geometry.width() - dock_width) // 2  # Center horizontally
-            dock_y = geometry.y()
-        elif self.config.position == "left":
-            dock_width = icon_area
-            dock_height = geometry.height()
-            dock_x = geometry.x()
-            dock_y = geometry.y()
-        else:  # right
-            dock_width = icon_area
-            dock_height = geometry.height()
-            dock_x = geometry.x() + geometry.width() - dock_width
-            dock_y = geometry.y()
+        if self.layer_shell_active:
+            # Layer-shell: compositor handles x/y; we only set size
+            self.resize(geo.width(), win_h)
+            self.dock_bar.setGeometry(0, 0, geo.width(), win_h)
+            self.dock_bar.panel_y_offset = zoom_overflow
+            self.dock_bar.refresh_layout()
+            self.update_input_region()
+            logger.info("layer-shell active")
+        else:
+            # X11 or GNOME fallback: full positioning
+            win_w = geo.width()
+            win_x = geo.x()
+            win_y = geo.y() + geo.height() - win_h
+            self.setGeometry(win_x, win_y, win_w, win_h)
+            self.dock_bar.setGeometry(0, 0, win_w, win_h)
+            self.dock_bar.panel_y_offset = zoom_overflow
+            self.dock_bar.refresh_layout()
+            if self.is_wayland:
+                logger.info("GNOME fallback (no reserved area)")
+            else:
+                self._set_strut(panel_h, geo)
+                logger.info("X11 strut")
+            logger.info(
+                f"position_dock: win=({win_x},{win_y},{win_w},{win_h}) panel_y={zoom_overflow}"
+            )
 
-        # Ensure sane minimum dimensions
-        dock_width = max(dock_width, 100)
-        dock_height = max(dock_height, 60)
+    def update_input_region(self):
+        """Restrict input to the visible dock area (transparent area passes clicks through)."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if not screen:
+            return
+        _, zoom_overflow, win_h = self._dock_sizes()
+        screen_w = screen.geometry().width()
 
-        self.setGeometry(dock_x, dock_y, dock_width, dock_height)
-        logger.info(
-            f"Dock positioned at {self.config.position}: x={dock_x}, y={dock_y}, w={dock_width}, h={dock_height}"
-        )
-        logger.info(f"Dock rect after setGeometry: {self.geometry()}")
+        panel_w, _ = self.dock_bar._compute_layout([1.0] * len(self.dock_bar._icon_slots()))
+        pl = self.dock_bar._panel_left(panel_w)
+        zoom_factor = self.config.zoom_factor
+        w = min(int(panel_w * zoom_factor), screen_w)
+        x = max(0, pl + (panel_w - w) // 2)
+        self.setMask(QRegion(x, 0, w, win_h))
 
-    def handle_running_apps_changed(self, apps: dict[str, list[int]]):
-        """Handle running apps changed signal.
+    def _set_strut(self, panel_h: int, geo):
+        """Reserve panel_h pixels at screen bottom via _NET_WM_STRUT_PARTIAL."""
+        try:
+            from PyQt6.QtGui import QGuiApplication
+            if QGuiApplication.platformName() != "xcb":
+                return
+            wid = int(self.winId())
+            x0, x1 = geo.x(), geo.x() + geo.width() - 1
+            subprocess.Popen(
+                ["xprop", "-id", str(wid),
+                 "-f", "_NET_WM_STRUT_PARTIAL", "32x",
+                 "-set", "_NET_WM_STRUT_PARTIAL",
+                 f"0, 0, 0, {panel_h}, 0, 0, 0, 0, 0, 0, {x0}, {x1}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+        except Exception as e:
+            logger.debug(f"strut failed: {e}")
 
-        Args:
-            apps: Dict mapping desktop_path to window IDs
-        """
-        # Store previous state to detect launches
-        if not hasattr(self, "_previous_apps"):
-            self._previous_apps = {}
-
-        # Detect newly launched apps
+    def _on_running_apps_changed(self, apps):
+        if not hasattr(self, "_prev_apps"):
+            self._prev_apps = {}
         if self.config.bounce_on_launch:
-            for desktop_path, window_ids in apps.items():
-                if desktop_path not in self._previous_apps and window_ids:
-                    # App just launched
-                    # Find icon and trigger bounce
+            for dp, wids in apps.items():
+                if dp not in self._prev_apps and wids:
                     for icon in self.dock_bar.pinned_icons:
-                        if icon.app_entry.desktop_path == desktop_path:
+                        if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
                             icon.start_bounce()
                             break
-
-        self._previous_apps = apps.copy()
-
-        # Forward to dock_bar
+        self._prev_apps = apps.copy()
         self.dock_bar.update_running_apps(apps)
 
-    def setup_auto_hide(self):
-        """Setup auto-hide animations and event filter."""
-        # Calculate hidden position (off-screen)
-        if self.config.position == "bottom":
-            hidden_offset = self.height() - 2  # Leave 2px visible
-            self.hidden_pos = QPoint(self.x(), self.y() + hidden_offset)
-        elif self.config.position == "left":
-            hidden_offset = self.width() - 2
-            self.hidden_pos = QPoint(self.x() - hidden_offset, self.y())
-        else:  # right
-            hidden_offset = self.width() - 2
-            self.hidden_pos = QPoint(self.x() + hidden_offset, self.y())
-
+    def _init_auto_hide(self):
+        if not self.config.auto_hide:
+            return
+        if self.layer_shell_active:
+            logger.info("auto-hide not supported with layer-shell yet")
+            return
+        panel_h, zoom_overflow, _ = self._dock_sizes()
+        # Hide by sliding window down so only 2px visible
+        self.hidden_pos = QPoint(self.x(), self.y() + panel_h + zoom_overflow - 2)
         self.shown_pos = self.pos()
 
-        # Create animations
         self.show_animation = QPropertyAnimation(self, b"pos")
-        self.show_animation.setDuration(250)
+        self.show_animation.setDuration(200)
         self.show_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         self.hide_animation = QPropertyAnimation(self, b"pos")
-        self.hide_animation.setDuration(250)
+        self.hide_animation.setDuration(200)
         self.hide_animation.setEasingCurve(QEasingCurve.Type.InCubic)
 
-        # Install event filter to track mouse
         QApplication.instance().installEventFilter(self)
 
-        logger.info("Auto-hide setup complete")
-
     def eventFilter(self, obj, event):
-        """Filter mouse events for auto-hide."""
         if not self.config.auto_hide:
-            return super().eventFilter(obj, event)
-
+            return False
         if event.type() == QEvent.Type.MouseMove:
-            # Check if cursor near dock edge
-            global_pos = (
-                event.globalPosition().toPoint()
-                if hasattr(event, "globalPosition")
-                else event.globalPos()
-            )
+            gp = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+            lp = self.mapFromGlobal(gp)
+            in_dock = self.rect().adjusted(-5, -5, 5, 5).contains(lp)
+            if in_dock and self.auto_hide_state == "hidden":
+                self._show_dock()
+            elif not in_dock and self.auto_hide_state == "visible":
+                self.hide_timer.start(self.config.auto_hide_delay_ms)
+        return False
 
-            # Convert to widget coordinates
-            local_pos = self.mapFromGlobal(global_pos)
-
-            # Check if mouse is over dock (with some margin)
-            margin = 5
-            in_dock_area = (
-                self.rect()
-                .adjusted(-margin, -margin, margin, margin)
-                .contains(local_pos)
-            )
-
-            if in_dock_area and self.auto_hide_state == "hidden":
-                self.show_dock()
-            elif not in_dock_area and self.auto_hide_state == "visible":
-                self.start_hide_timer()
-
-        return super().eventFilter(obj, event)
-
-    def show_dock(self):
-        """Show dock with animation."""
+    def _show_dock(self):
         if self.auto_hide_state == "visible":
             return
-
-        if (
-            self.hide_animation
-            and self.hide_animation.state() == QPropertyAnimation.State.Running
-        ):
+        if self.hide_animation and self.hide_animation.state() == QPropertyAnimation.State.Running:
             self.hide_animation.stop()
-
         self.show_animation.setStartValue(self.pos())
         self.show_animation.setEndValue(self.shown_pos)
         self.show_animation.start()
-
         self.auto_hide_state = "visible"
-        logger.debug("Showing dock")
 
     def start_hide_timer(self):
-        """Start timer before hiding."""
         self.hide_timer.start(self.config.auto_hide_delay_ms)
 
     def start_hide(self):
-        """Hide dock with animation."""
         if self.auto_hide_state == "hidden":
             return
-
-        if (
-            self.show_animation
-            and self.show_animation.state() == QPropertyAnimation.State.Running
-        ):
+        if self.show_animation and self.show_animation.state() == QPropertyAnimation.State.Running:
             self.show_animation.stop()
-
         self.hide_animation.setStartValue(self.pos())
         self.hide_animation.setEndValue(self.hidden_pos)
         self.hide_animation.start()
-
         self.auto_hide_state = "hidden"
-        logger.debug("Hiding dock")
+
+    def local_to_screen(self, local_point: QPoint) -> QPoint:
+        """Convert a point in dock-window-local coords to screen coords (no mapToGlobal)."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if not screen:
+            return local_point
+        geo = screen.geometry()
+        screen_w, screen_h = geo.width(), geo.height()
+        _, _, win_h = self._dock_sizes()
+        win_w = self.width()
+        pos = self.config.position
+        if pos == "bottom":
+            origin_x, origin_y = 0, screen_h - win_h
+        elif pos == "top":
+            origin_x, origin_y = 0, 0
+        elif pos == "left":
+            origin_x, origin_y = 0, 0
+        else:  # right
+            origin_x, origin_y = screen_w - win_w, 0
+        return QPoint(origin_x + local_point.x(), origin_y + local_point.y())
+
+    def panel_top_in_screen(self) -> int:
+        """Y coordinate (screen coords) of the visible panel's top edge."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if not screen:
+            return 0
+        screen_h = screen.geometry().height()
+        panel_h, _, _ = self._dock_sizes()
+        return screen_h - panel_h
 
     def closeEvent(self, event):
-        """Clean up on close."""
-        if hasattr(self, "task_manager"):
+        if self.task_manager is not None:
             self.task_manager.stop()
-            self.task_manager.wait()  # Wait for thread to finish
+            self.task_manager.wait()
+        if self.kwin_backend is not None:
+            self.kwin_backend.stop()
         super().closeEvent(event)

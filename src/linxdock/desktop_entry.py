@@ -1,6 +1,8 @@
 """Desktop entry parsing using XDG standards."""
 
 import logging
+import os
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -81,14 +83,7 @@ def parse_desktop_file(path: str) -> AppEntry | None:
 
 
 def find_desktop_files(search_dirs: list[str] | None = None) -> list[str]:
-    """Find all .desktop files in standard directories.
-
-    Args:
-        search_dirs: Optional list of directories to search
-
-    Returns:
-        List of absolute paths to .desktop files
-    """
+    """Find all .desktop files in standard directories."""
     if search_dirs is None:
         search_dirs = [
             "/usr/share/applications",
@@ -104,3 +99,125 @@ def find_desktop_files(search_dirs: list[str] | None = None) -> list[str]:
 
     logger.info(f"Found {len(desktop_files)} .desktop files")
     return desktop_files
+
+
+_FLATPAK_DIRS = [
+    "/var/lib/flatpak/exports/share/applications",
+    str(Path.home() / ".local/share/flatpak/exports/share/applications"),
+]
+
+
+class DesktopIndex:
+    """Index of .desktop files for fast window→app matching.
+
+    Built once; rebuilt automatically if any watched directory mtime changes.
+    """
+
+    def __init__(self):
+        self._dirs: list[Path] = []
+        self._mtimes: dict[str, float] = {}
+        self.by_basename: dict[str, str] = {}
+        self.by_startup_wm_class: dict[str, str] = {}
+        self.by_exec_basename: dict[str, str] = {}
+        self.by_name: dict[str, str] = {}
+        self._build()
+
+    # ------------------------------------------------------------------ #
+
+    def _build(self):
+        all_dirs = find_desktop_files() + [
+            p for d in _FLATPAK_DIRS
+            for p in (Path(d).glob("*.desktop") if Path(d).exists() else [])
+            if str(p) not in find_desktop_files()
+        ]
+        # Collect unique paths
+        paths = list(dict.fromkeys(
+            find_desktop_files() +
+            [str(p) for d in _FLATPAK_DIRS
+             for p in (Path(d).glob("*.desktop") if Path(d).exists() else [])]
+        ))
+
+        # Record mtimes of watched dirs
+        watched = [
+            "/usr/share/applications",
+            "/usr/local/share/applications",
+            str(Path.home() / ".local/share/applications"),
+        ] + _FLATPAK_DIRS
+        self._mtimes = {}
+        for d in watched:
+            try:
+                self._mtimes[d] = Path(d).stat().st_mtime
+            except OSError:
+                pass
+
+        self.by_basename = {}
+        self.by_startup_wm_class = {}
+        self.by_exec_basename = {}
+        self.by_name = {}
+
+        for path in paths:
+            try:
+                entry = DesktopEntry(path)
+                if entry.get("Type") != "Application":
+                    continue
+                stem = Path(path).stem.lower()
+                self.by_basename.setdefault(stem, path)
+
+                swc = entry.get("StartupWMClass", "")
+                if swc:
+                    self.by_startup_wm_class.setdefault(swc.lower(), path)
+
+                exec_val = entry.getExec() or ""
+                if exec_val:
+                    try:
+                        first_token = shlex.split(exec_val)[0]
+                        eb = os.path.basename(first_token).lower()
+                        self.by_exec_basename.setdefault(eb, path)
+                    except ValueError:
+                        pass
+
+                name = entry.getName() or ""
+                if name:
+                    self.by_name.setdefault(name.lower(), path)
+            except Exception:
+                pass
+
+        logger.debug(
+            f"DesktopIndex built: {len(self.by_basename)} entries"
+        )
+
+    def _stale(self) -> bool:
+        for d, mt in self._mtimes.items():
+            try:
+                if Path(d).stat().st_mtime != mt:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def _maybe_rebuild(self):
+        if self._stale():
+            logger.debug("DesktopIndex: rebuilding (dir mtime changed)")
+            self._build()
+
+    def match(self, desktop: str, cls: str, resource_name: str) -> str | None:
+        """Return .desktop path for a window, or None if no match."""
+        self._maybe_rebuild()
+        d = desktop.lower() if desktop else ""
+        c = cls.lower() if cls else ""
+        r = resource_name.lower() if resource_name else ""
+
+        for key, index in [
+            (d, self.by_basename),
+            (c, self.by_basename),
+            (c, self.by_startup_wm_class),
+            (r, self.by_startup_wm_class),
+            (c, self.by_exec_basename),
+            (r, self.by_exec_basename),
+            (c, self.by_name),
+        ]:
+            if key and key in index:
+                return index[key]
+
+        logger.debug(f"DesktopIndex: no match for desktop={desktop!r} cls={cls!r} name={resource_name!r}")
+        return None
