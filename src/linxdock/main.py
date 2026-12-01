@@ -109,6 +109,19 @@ def main():
     logger.info(f"Window geometry: {dock_window.geometry()}")
     logger.info(f"Window visible: {dock_window.isVisible()}")
 
+    # Ensure KWin scripts are unloaded on quit and on Ctrl+C / SIGTERM
+    import signal
+    def _cleanup():
+        backend = getattr(dock_window, "kwin_backend", None)
+        if backend is not None:
+            backend.stop()
+    app.aboutToQuit.connect(_cleanup)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: app.quit())
+    sig_timer = QTimer()          # lets Python run its signal handlers
+    sig_timer.start(200)
+    sig_timer.timeout.connect(lambda: None)
+
     # Run event loop
     sys.exit(app.exec())
 

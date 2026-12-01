@@ -1,6 +1,7 @@
 """LayerShellQt integration for proper Wayland dock positioning."""
 
 import ctypes
+import os
 import logging
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,10 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
         set_size(lsw, ctypes.byref(sz))
 
     if set_kb:
-        set_kb(lsw, 2)  # KeyboardInteractivity::OnDemand — allows pointer events incl. left-click
+        # LINXDOCK_KB=none -> KeyboardInteractivity::None: the dock never takes
+        # activation on click, so it cannot compete with the window we raise.
+        _kb = 0 if os.environ.get("LINXDOCK_KB", "").lower() == "none" else 2
+        set_kb(lsw, _kb)  # 2 = OnDemand
 
     logger.info(
         f"LayerShellQt applied: position={position}, anchors={anchors:#x}, "

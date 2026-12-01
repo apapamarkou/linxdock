@@ -197,8 +197,17 @@ def show_properties(app, parent=None):
 def show_about(parent=None):
     """Show the About dialog."""
     from . import __version__
+    from PyQt6.QtGui import QGuiApplication
+    
+    # On Wayland the dock window IS the layer-shell surface; using it as the
+    # QMessageBox parent causes the compositor to size the dialog identically.
+    # Pass None so the dialog is an independent top-level window.
+    dlg_parent = None
+    if QGuiApplication.platformName() != "wayland":
+        dlg_parent = parent  # X11: native parenting is fine
+    
     QMessageBox.about(
-        parent, "About linxdock",
+        dlg_parent, "About linxdock",
         f"<b>linxdock</b> v{__version__}<br><br>"
         "A macOS-style dock panel for Linux.<br>"
         "PyQt6 · Wayland layer-shell / X11",
@@ -373,13 +382,13 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
 
     def _prefs(): open_preferences_dialog(dock_bar, parent)
     def _add_app(): _add_application(parent)
-    def _add_folder(): _add_folder(parent)
+    def _add_fld(): _add_folder(parent)
     def _add_sep(): _add_separator(parent)
 
     if layer_shell_active():
         items = [
             ("Add Application...", _add_app, True),
-            ("Add Folder...", _add_folder, True),
+            ("Add Folder...", _add_fld, True),
             ("Add Separator", _add_sep, True),
             _SEP,
             ("Preferences", _prefs, True),

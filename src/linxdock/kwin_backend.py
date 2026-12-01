@@ -61,9 +61,11 @@ workspace.windowActivated.connect(snapshot);
 _ACTIVATE_TMPL = """\
 (function() {{
   var wins = workspace.windowList();
+  print("linxdock: activate script running, " + wins.length + " windows");
   for (var i = 0; i < wins.length; i++) {{
     var w = wins[i];
     if (String(w.internalId) === {id}) {{
+      print("linxdock: activating " + w.caption);
       // Unminimize first
       if (w.minimized) w.minimized = false;
 
@@ -78,6 +80,7 @@ _ACTIVATE_TMPL = """\
 
       // Plasma 6: assigning activeWindow activates AND raises.
       workspace.activeWindow = w;
+      print("linxdock: activeWindow now " + (workspace.activeWindow ? workspace.activeWindow.caption : "null"));
 
       break;
     }}
@@ -144,6 +147,7 @@ class KWinBackend(QObject):
         # File of the most recent one-shot control script. KWin reads the
         # script file ASYNCHRONOUSLY after run(), so it must outlive run().
         self._oneshot_tmp: str | None = None
+        self._oneshot_gen = 0
         self._registered = False
         self._active_window: str | None = None
         # True once WE own _SERVICE on the bus. KWin's callDBus delivers to
@@ -161,6 +165,9 @@ class KWinBackend(QObject):
 
     def start(self):
         """Register D-Bus object and load the KWin monitor script."""
+        # A previous instance killed with Ctrl+C never unloaded its one-shot;
+        # the monitor's /Scripting start would then re-run that stale click.
+        self._unload_script(_ACTIVATE_PLUGIN)
         try:
             self._register_service()
         except Exception as e:
@@ -262,7 +269,14 @@ class KWinBackend(QObject):
             script_id = self._load_script(tmp, _ACTIVATE_PLUGIN)
             if script_id < 0:
                 return False
-            return self._run_script_by_id(script_id)
+            # /Scripting start is the path proven to execute scripts here;
+            # run() on /Scripting/Script<id> returned success yet never ran
+            # the script (it then ran on the NEXT start, e.g. at dock restart).
+            self._run_script(script_id)
+            self._oneshot_gen += 1
+            gen = self._oneshot_gen
+            QTimer.singleShot(1500, lambda: self._finish_oneshot(gen, tmp))
+            return True
         except Exception as e:
             logger.error(f"KWinBackend window control for {window_id}: {e}")
             return False
@@ -350,11 +364,14 @@ class KWinBackend(QObject):
         self._run_script(script_id)
         return False
 
-    def _unload_script(self, plugin: str):
-        iface = self._scripting_iface()
-        reply = iface.call("unloadScript", plugin)
-        if reply.type() == QDBusMessage.MessageType.ErrorMessage:
-            logger.debug(f"unloadScript({plugin}): {reply.errorMessage()}")
+    def _finish_oneshot(self, gen: int, tmp: str):
+        """Unload the one-shot once KWin has had time to run it."""
+        if gen != self._oneshot_gen:
+            return  # a newer one-shot owns the plugin name now
+        self._unload_script(_ACTIVATE_PLUGIN)
+        self._remove_file(tmp)
+        if self._oneshot_tmp == tmp:
+            self._oneshot_tmp = None
 
     @staticmethod
     def _remove_file(path):
@@ -363,6 +380,12 @@ class KWinBackend(QObject):
                 os.unlink(path)
             except OSError:
                 pass
+
+    def _unload_script(self, plugin: str):
+        iface = self._scripting_iface()
+        reply = iface.call("unloadScript", plugin)
+        if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+            logger.debug(f"unloadScript({plugin}): {reply.errorMessage()}")
 
     def _write_tmp(self, content: str, suffix: str = ".js") -> str:
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir())
