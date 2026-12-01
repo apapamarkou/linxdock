@@ -281,8 +281,6 @@ class AppIcon(QWidget):
         # Always track zoom while the cursor is over the icon
         self._forward_zoom(event.pos())
 
-        if not self.app_entry.is_pinned:
-            return
         if not (event.buttons() & Qt.MouseButton.LeftButton):
             return
         if not self.drag_start_pos:
@@ -290,17 +288,20 @@ class AppIcon(QWidget):
         if (event.pos() - self.drag_start_pos).manhattanLength() < 5:
             return
 
+        # Pinned icons are reordered; unpinned running icons are dragged to pin.
+        if self.app_entry.is_pinned:
+            mime_type = "application/x-linxdock-reorder"
+        else:
+            mime_type = "application/x-linxdock-pin"
+
         drag = QDrag(self)
         mime_data = QMimeData()
-        mime_data.setData(
-            "application/x-linxdock-reorder",
-            self.app_entry.desktop_path.encode("utf-8"),
-        )
+        mime_data.setData(mime_type, self.app_entry.desktop_path.encode("utf-8"))
         drag.setMimeData(mime_data)
         pixmap = self._pixmap
         drag.setPixmap(pixmap)
         drag.setHotSpot(pixmap.rect().center())
-        logger.info(f"Starting drag for {self.app_entry.name}")
+        logger.info(f"Starting drag for {self.app_entry.name} (mime={mime_type})")
         drag.exec(Qt.DropAction.MoveAction)
 
     def mouseReleaseEvent(self, event):

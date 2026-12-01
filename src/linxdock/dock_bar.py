@@ -1003,6 +1003,7 @@ class DockBar(QWidget):
     def dragEnterEvent(self, event):
         mime = event.mimeData()
         if mime.hasFormat("application/x-linxdock-reorder") or \
+                mime.hasFormat("application/x-linxdock-pin") or \
                 mime.hasFormat("application/x-linxpad-desktop-path"):
             event.acceptProposedAction()
             # Find the pixmap of the icon being dragged so we can render a ghost
@@ -1010,6 +1011,13 @@ class DockBar(QWidget):
             if mime.hasFormat("application/x-linxdock-reorder"):
                 dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
                 for icon in self.pinned_icons:
+                    if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
+                        ghost_pixmap = icon._pixmap
+                        break
+            elif mime.hasFormat("application/x-linxdock-pin"):
+                # Unpinned running app being dragged into the pinned area
+                dp = bytes(mime.data("application/x-linxdock-pin")).decode("utf-8")
+                for icon in self.running_icons:
                     if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
                         ghost_pixmap = icon._pixmap
                         break
@@ -1038,6 +1046,7 @@ class DockBar(QWidget):
 
     def dragMoveEvent(self, event):
         if not (event.mimeData().hasFormat("application/x-linxdock-reorder") or
+                event.mimeData().hasFormat("application/x-linxdock-pin") or
                 event.mimeData().hasFormat("application/x-linxpad-desktop-path")):
             event.ignore()
             return
@@ -1059,6 +1068,12 @@ class DockBar(QWidget):
         if mime.hasFormat("application/x-linxdock-reorder"):
             dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
             self.reorder_pinned_app(dp, self.insertion_index)
+            event.acceptProposedAction()
+        elif mime.hasFormat("application/x-linxdock-pin"):
+            # Unpinned running app dragged into the pinned area — pin it at the
+            # drop position so it stays in the dock permanently.
+            dp = bytes(mime.data("application/x-linxdock-pin")).decode("utf-8")
+            self.pin_app(dp, self.insertion_index)
             event.acceptProposedAction()
         elif mime.hasFormat("application/x-linxpad-desktop-path"):
             dp = bytes(mime.data("application/x-linxpad-desktop-path")).decode("utf-8")
