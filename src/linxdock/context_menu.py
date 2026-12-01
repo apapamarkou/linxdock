@@ -385,7 +385,7 @@ def _add_application(parent):
 
 
 def _add_folder(parent):
-    from .app_chooser import ask_folder_name
+    from .app_chooser import ask_home_folder
     dock_bar = _dock_bar_of(parent)
     if dock_bar is None:
         return
@@ -395,23 +395,23 @@ def _add_folder(parent):
         import json
         from .dialog_runner import spawn_dialog
 
-        def _folder_result(name):
-            if name:
-                dock_bar.add_folder(name)
-                logger.info(f"Added folder via dialog: {name}")
+        def _folder_result(path):
+            if path:
+                dock_bar.add_home_folder(path)
+                logger.info(f"Added home folder via dialog: {path}")
 
         spawn_dialog(
-            "foldername",
-            [json.dumps(list(dock_bar.config.pinned_folders.keys()))],
+            "homefolder",
+            [json.dumps(list(dock_bar.config.pinned_home_folders))],
             on_result=_folder_result,
         )
         return
 
-    name = ask_folder_name(parent.window() if parent.parent() else None,
-                           existing=list(dock_bar.config.pinned_folders.keys()))
-    if name:
-        dock_bar.add_folder(name)
-        logger.info(f"Added folder via dialog: {name}")
+    path = ask_home_folder(parent.window() if parent.parent() else None,
+                           existing=list(dock_bar.config.pinned_home_folders))
+    if path:
+        dock_bar.add_home_folder(path)
+        logger.info(f"Added home folder via dialog: {path}")
 
 
 def _add_separator(parent):

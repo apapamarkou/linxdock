@@ -55,6 +55,11 @@ class DockConfig:
     pinned_apps: list[str] = field(default_factory=list)
     pinned_folders: dict[str, list[str]] = field(default_factory=dict)
 
+    # Pinned home-directory folders (filesystem paths shown as recent-files fans)
+    pinned_home_folders: list[str] = field(default_factory=list)
+    # Per-folder view type: "grid" | "list" | "accordion"
+    home_folder_views: dict[str, str] = field(default_factory=dict)
+
     # Advanced
     multi_monitor: str = "all"
     workspace_awareness: bool = False

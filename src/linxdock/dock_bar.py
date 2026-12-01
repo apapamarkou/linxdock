@@ -11,7 +11,7 @@ from .app_icon import AppIcon
 from .config import DockConfig
 from .context_menu import create_dock_context_menu
 from .desktop_entry import parse_desktop_file
-from .folder_icon import FolderIcon
+from .folder_icon import FolderIcon, HomeDirFolderIcon
 from .trash_icon import TrashIcon
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,7 @@ class DockBar(QWidget):
         self.pinned_icons: list = []
         self.running_icons: list = []
         self.trash_icon: TrashIcon | None = None
+        self.home_folder_icons: list = []
 
         # panel_y_offset: set by DockWindow.position_dock — y where panel top sits
         self.panel_y_offset: int = 0
@@ -143,6 +144,18 @@ class DockBar(QWidget):
         # Unpinned running apps
         if self.running_icons:
             slots.extend(self.running_icons)
+
+        # Auto-separator before home-directory folder section
+        app_running = pinned_items or self.running_icons
+        if app_running and self.home_folder_icons:
+            sep = SeparatorIcon()
+            sep.setParent(self)
+            sep.hide()
+            slots.append(sep)
+
+        # Home-directory folders
+        if self.home_folder_icons:
+            slots.extend(self.home_folder_icons)
         
         return slots
 
@@ -272,6 +285,13 @@ class DockBar(QWidget):
             fi.setParent(self)
             fi.hide()
             self.pinned_icons.append(fi)
+
+        for folder_path in self.config.pinned_home_folders:
+            vtype = self.config.home_folder_views.get(folder_path, "grid")
+            hfi = HomeDirFolderIcon(folder_path, self.config, view_type=vtype)
+            hfi.setParent(self)
+            hfi.hide()
+            self.home_folder_icons.append(hfi)
 
         self.trash_icon = TrashIcon(self.config)
         self.trash_icon.setParent(self)
@@ -492,6 +512,8 @@ class DockBar(QWidget):
                     icon.launch_app()
             elif isinstance(icon, FolderIcon):
                 icon.toggle_popup()
+            elif isinstance(icon, HomeDirFolderIcon):
+                icon.toggle_popup()
             elif isinstance(icon, TrashIcon):
                 icon.open_trash()
 
@@ -506,6 +528,8 @@ class DockBar(QWidget):
                 if menu is not None:
                     menu.exec(event.globalPosition().toPoint())
             elif isinstance(icon, FolderIcon):
+                icon.mouseReleaseEvent(event)
+            elif isinstance(icon, HomeDirFolderIcon):
                 icon.mouseReleaseEvent(event)
             else:
                 menu = create_dock_context_menu(self, self)
@@ -893,6 +917,25 @@ class DockBar(QWidget):
         save_config(self.config)
         self._rebuild()
 
+    def add_home_folder(self, folder_path: str):
+        """Add a filesystem directory folder to the dock."""
+        if folder_path in self.config.pinned_home_folders:
+            return
+        self.config.pinned_home_folders.append(folder_path)
+        from .config import save_config
+        save_config(self.config)
+        self._rebuild()
+
+    def remove_home_folder(self, folder_path: str):
+        """Remove a filesystem directory folder from the dock."""
+        if folder_path not in self.config.pinned_home_folders:
+            return
+        self.config.pinned_home_folders.remove(folder_path)
+        self.config.home_folder_views.pop(folder_path, None)
+        from .config import save_config
+        save_config(self.config)
+        self._rebuild()
+
     def add_app_to_folder(self, folder_name: str, desktop_path: str):
         """Append a .desktop path to an existing folder."""
         if folder_name not in self.config.pinned_folders:
@@ -970,6 +1013,9 @@ class DockBar(QWidget):
         for icon in self.running_icons:
             icon.deleteLater()
         self.running_icons.clear()
+        for icon in self.home_folder_icons:
+            icon.deleteLater()
+        self.home_folder_icons.clear()
         if self.trash_icon:
             self.trash_icon.deleteLater()
             self.trash_icon = None

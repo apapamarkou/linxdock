@@ -53,6 +53,12 @@ def run_foldername(existing: list[str]) -> None:
     _emit(ask_folder_name(None, existing=existing))
 
 
+def run_homefolder(existing: list[str]) -> None:
+    from .app_chooser import ask_home_folder
+
+    _emit(ask_home_folder(None, existing=existing))
+
+
 def run_about(version: str) -> None:
     """Show the About dialog as a normal xdg-shell window."""
     from PyQt6.QtWidgets import QMessageBox
@@ -104,6 +110,10 @@ def main(argv=None) -> int:
     if dialog == "foldername":
         existing = json.loads(argv[1]) if len(argv) > 1 else []
         run_foldername(existing)
+        return 0
+    if dialog == "homefolder":
+        existing = json.loads(argv[1]) if len(argv) > 1 else []
+        run_homefolder(existing)
         return 0
     if dialog == "preferences":
         run_preferences()
