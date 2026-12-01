@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -40,6 +41,13 @@ class TaskManager(QThread):
         super().__init__(parent)
         self.running = True
         self.display = None
+        # Shared .desktop index for window→app matching (same one KWinBackend uses)
+        try:
+            from .desktop_entry import DesktopIndex
+            self.desktop_index = DesktopIndex()
+        except Exception as e:
+            logger.warning(f"DesktopIndex unavailable: {e}")
+            self.desktop_index = None
 
     def run(self):
         """Main thread loop."""
@@ -154,37 +162,46 @@ class TaskManager(QThread):
         return ""
 
     def group_windows_by_app(self, windows: list[WindowInfo]) -> dict[str, list[int]]:
-        """Group windows by desktop app (approximate matching).
+        """Group windows by desktop app using the DesktopIndex.
 
-        For now, we'll use a simple heuristic: map WM_CLASS to common .desktop files.
-        In Phase 6, we'll improve this with better matching.
+        Matching falls back to a small hard-coded map when the index is
+        unavailable.
 
         Returns:
             dict mapping desktop_path to list of window IDs
         """
-        # Simple mapping of WM_CLASS to .desktop file
-        # This is a heuristic and won't work for all apps
-        class_to_desktop = {
-            'firefox': '/usr/share/applications/firefox.desktop',
-            'Firefox': '/usr/share/applications/firefox.desktop',
-            'Google-chrome': '/usr/share/applications/google-chrome.desktop',
-            'Chromium': '/usr/share/applications/chromium.desktop',
-            'Nautilus': '/usr/share/applications/org.gnome.Nautilus.desktop',
-            'org.gnome.Nautilus': '/usr/share/applications/org.gnome.Nautilus.desktop',
-            'Gnome-terminal': '/usr/share/applications/org.gnome.Terminal.desktop',
-            'gnome-terminal-server': '/usr/share/applications/org.gnome.Terminal.desktop',
-            'code': '/usr/share/applications/code.desktop',
-            'Code': '/usr/share/applications/code.desktop',
-        }
-
         apps = {}
         for window in windows:
-            # Try to find matching .desktop file
-            desktop_path = class_to_desktop.get(window.wm_class)
+            desktop_path = None
+            if self.desktop_index is not None:
+                try:
+                    desktop_path = self.desktop_index.match(
+                        "", window.wm_class, window.wm_class
+                    )
+                except Exception as e:
+                    logger.debug(f"DesktopIndex.match failed: {e}")
 
-            if desktop_path:
+            if not desktop_path:
+                desktop_path = _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_class)
+
+            if desktop_path and Path(desktop_path).exists():
                 if desktop_path not in apps:
                     apps[desktop_path] = []
                 apps[desktop_path].append(window.window_id)
 
         return apps
+
+
+# Minimal fallback used only when the DesktopIndex cannot be built
+_FALLBACK_CLASS_TO_DESKTOP = {
+    'firefox': '/usr/share/applications/firefox.desktop',
+    'Firefox': '/usr/share/applications/firefox.desktop',
+    'Google-chrome': '/usr/share/applications/google-chrome.desktop',
+    'Chromium': '/usr/share/applications/chromium.desktop',
+    'Nautilus': '/usr/share/applications/org.gnome.Nautilus.desktop',
+    'org.gnome.Nautilus': '/usr/share/applications/org.gnome.Nautilus.desktop',
+    'Gnome-terminal': '/usr/share/applications/org.gnome.Terminal.desktop',
+    'gnome-terminal-server': '/usr/share/applications/org.gnome.Terminal.desktop',
+    'code': '/usr/share/applications/code.desktop',
+    'Code': '/usr/share/applications/code.desktop',
+}

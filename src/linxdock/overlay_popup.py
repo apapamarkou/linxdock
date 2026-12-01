@@ -4,7 +4,7 @@ import logging
 
 from PyQt6.QtCore import QEvent, QPoint, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QRegion
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,11 @@ _current_popup: "OverlayPopup | None" = None
 def _close_current():
     global _current_popup
     if _current_popup is not None:
-        _current_popup.close()
+        try:
+            _current_popup.close()
+        except RuntimeError:
+            # Qt C++ object already destroyed (e.g. deleteLater has fired)
+            pass
         _current_popup = None
 
 
@@ -116,7 +120,11 @@ class OverlayPopup(QWidget):
         global _current_popup
         if _current_popup is self:
             _current_popup = None
-        self.closed.emit()
-        self._content.deleteLater()
-        self.deleteLater()
-        super().close()
+        try:
+            self.closed.emit()
+            self._content.deleteLater()
+            self.deleteLater()
+            super().close()
+        except RuntimeError:
+            # Underlying C++ window already gone — nothing to clean up
+            pass

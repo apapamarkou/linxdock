@@ -189,3 +189,71 @@ def apply_overlay(qwindow) -> bool:
 
     logger.info("apply_overlay: OVERLAY layer-shell surface configured")
     return True
+
+
+# LayerShellQt::KeyboardInteractivity::OnDemand
+_KB_ON_DEMAND = 2
+
+
+def apply_dialog_layer(qwindow, size: tuple[int, int]) -> bool:
+    """Configure a dialog QWindow as a centered, sized layer surface.
+
+    The process-wide 'layer-shell' Qt integration turns every top-level
+    window into a layer surface; without explicit configuration the
+    compositor anchors it to all edges (i.e. fullscreen). Setting no
+    anchors plus an explicit desired size makes the compositor centre
+    the surface, restoring normal dialog behaviour.
+
+    Args:
+        qwindow: QWindow of the dialog (call widget.winId() first)
+        size: (width, height) of the dialog
+
+    Returns True on success (False → caller should fall back).
+    """
+    lib = _get_lib()
+    if lib is None:
+        return False
+
+    try:
+        from PyQt6 import sip
+        win_ptr = sip.unwrapinstance(qwindow)
+    except Exception as e:
+        logger.warning(f"apply_dialog_layer: could not unwrap QWindow: {e}")
+        return False
+
+    get_ptr     = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
+    anchors_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE")
+    layer_ptr   = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
+    zone_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
+    kb_ptr      = _resolve(lib, b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE")
+    size_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window14setDesiredSizeERK5QSize")
+
+    if not all([get_ptr, anchors_ptr, layer_ptr, zone_ptr, size_ptr]):
+        logger.warning("apply_dialog_layer: could not resolve LayerShellQt symbols")
+        return False
+
+    get_fn      = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
+    set_anchors = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(anchors_ptr)
+    set_layer   = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
+    set_zone    = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
+    set_kb      = (ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr)
+                   if kb_ptr else None)
+    set_size    = (ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr)
+                   if size_ptr else None)
+
+    lsw = get_fn(win_ptr)
+    if not lsw:
+        logger.warning("apply_dialog_layer: LayerShellQt::Window::get returned null")
+        return False
+
+    set_layer(lsw, LAYER_TOP)
+    set_anchors(lsw, 0)               # no anchors → compositor centres the surface
+    set_zone(lsw, 0)
+    if set_kb:
+        set_kb(lsw, _KB_ON_DEMAND)    # receive keyboard when clicked
+    if set_size:
+        sz = _QSize(size[0], size[1])
+        set_size(lsw, ctypes.byref(sz))
+
+    logger.info(f"apply_dialog_layer: centred dialog surface {size[0]}x{size[1]}")
+    return True

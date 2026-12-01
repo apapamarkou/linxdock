@@ -86,6 +86,62 @@ def get_default_config() -> DockConfig:
     return config
 
 
+def _clamp(value, lo, hi, default, name, errors: list):
+    """Clamp a numeric value to [lo, hi], collecting a message when out of range."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        errors.append(f"{name}: invalid type, using default {default}")
+        return default
+    if value < lo or value > hi:
+        errors.append(f"{name} out of range [{lo}, {hi}], clamped")
+    return max(lo, min(hi, value))
+
+
+def _is_hex_color(value: str) -> bool:
+    if not isinstance(value, str) or len(value) != 7 or value[0] != "#":
+        return False
+    return all(c in "0123456789abcdefABCDEF" for c in value[1:])
+
+
+def validate_config(config: DockConfig) -> DockConfig:
+    """Validate and clamp a DockConfig per the spec's validation table.
+
+    Invalid values are clamped/ reset to defaults; a warning is logged.
+    """
+    errors: list[str] = []
+
+    if config.position not in ("bottom", "left", "right", "top"):
+        errors.append("position: invalid, must be bottom, left or right")
+        config.position = "bottom"
+
+    config.icon_size = int(_clamp(config.icon_size, 32, 128, 48, "icon_size", errors))
+    config.auto_hide_delay_ms = int(_clamp(config.auto_hide_delay_ms, 0, 5000, 300, "auto_hide_delay_ms", errors))
+    config.transparency = _clamp(config.transparency, 0.0, 1.0, 0.85, "transparency", errors)
+    config.zoom_factor = _clamp(config.zoom_factor, 1.0, 2.5, 1.5, "zoom_factor", errors)
+    config.zoom_range = int(_clamp(config.zoom_range, 1, 5, 3, "zoom_range", errors))
+    config.label_font_size = int(_clamp(config.label_font_size, 8, 24, 11, "label_font_size", errors))
+
+    ap = config.appearance
+    ap.border_radius = int(_clamp(ap.border_radius, 0, 32, 16, "border_radius", errors))
+    ap.padding = int(_clamp(ap.padding, 0, 32, 8, "padding", errors))
+    ap.icon_spacing = int(_clamp(ap.icon_spacing, 0, 20, 6, "icon_spacing", errors))
+    if not _is_hex_color(ap.background_color):
+        errors.append(f"background_color: invalid hex color {ap.background_color!r}, using default")
+        ap.background_color = "#1e1e2e"
+
+    # Prune pinned entries that no longer exist
+    valid_pins = [p for p in config.pinned_apps if p == "::separator::" or Path(p).exists()]
+    if len(valid_pins) != len(config.pinned_apps):
+        errors.append("pinned_apps: removed entries whose .desktop files no longer exist")
+    config.pinned_apps = valid_pins
+
+    if config.multi_monitor not in ("all", "primary"):
+        config.multi_monitor = "all"
+
+    if errors:
+        logger.warning(f"Config validation: {'; '.join(errors)}")
+    return config
+
+
 def load_config(path: Path | None = None) -> DockConfig:
     """Load configuration from TOML file."""
     config_path = path or get_config_path()
@@ -103,10 +159,11 @@ def load_config(path: Path | None = None) -> DockConfig:
             data["appearance"] = AppearanceConfig(**data["appearance"])
 
         config = DockConfig(**data)
+        config = validate_config(config)
         logger.info(f"Loaded config from {config_path}")
         return config
 
-    except (OSError, tomllib.TOMLDecodeError) as e:
+    except (OSError, tomllib.TOMLDecodeError, TypeError) as e:
         logger.error(f"Failed to load config: {e}")
         return get_default_config()
 

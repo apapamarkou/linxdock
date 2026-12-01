@@ -6,8 +6,8 @@ import shlex
 import subprocess
 from subprocess import SubprocessError
 
-from PyQt6.QtCore import QMimeData, QPropertyAnimation, QSize, Qt
-from PyQt6.QtGui import QDrag, QPainter
+from PyQt6.QtCore import QMimeData, QPropertyAnimation, QSize, Qt, pyqtProperty
+from PyQt6.QtGui import QDrag
 from PyQt6.QtWidgets import QWidget
 
 from .config import DockConfig
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class AppIcon(QWidget):
-    """Single application icon widget."""
+    """Single application icon widget (hit-test area; painted by DockBar)."""
 
     def __init__(self, app: AppEntry, config: DockConfig):
         super().__init__()
@@ -33,6 +33,7 @@ class AppIcon(QWidget):
         self.bounce_animation = None
         self.base_size = config.icon_size
         self.current_scale = 1.0
+        self._bounce_offset = 0.0
 
         # Window preview state
         self.preview_widget = None
@@ -47,6 +48,33 @@ class AppIcon(QWidget):
 
         self.setup_ui()
 
+    # ------------------------------------------------------------------ #
+    #  Bounce offset (animated by create_bounce_animation, painted by DockBar)
+    # ------------------------------------------------------------------ #
+
+    @pyqtProperty(float)
+    def bounceOffset(self) -> float:
+        return self._bounce_offset
+
+    @bounceOffset.setter
+    def bounceOffset(self, value: float):
+        self._bounce_offset = value
+        # Repaint the parent, which draws us
+        dock = self._dock_bar()
+        if dock is not None:
+            dock.update()
+
+    def _dock_bar(self):
+        """Return the DockBar ancestor (self or parent)."""
+        if self.objectName() == "DockBar":
+            return self
+        p = self.parent()
+        while p is not None:
+            if hasattr(p, "_icon_slots"):
+                return p
+            p = p.parent()
+        return None
+
     def setup_ui(self):
         """Load pixmap; widget is a transparent hit-test area."""
         icon = get_icon(self.app_entry.icon_name, self.config.icon_size)
@@ -54,6 +82,7 @@ class AppIcon(QWidget):
         self.setToolTip(self.app_entry.name)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setMouseTracking(True)
         self.setFixedSize(self.base_size, self.base_size)
         logger.debug(f"AppIcon created for {self.app_entry.name}")
 
@@ -79,6 +108,8 @@ class AppIcon(QWidget):
             env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
             subprocess.Popen(shlex.split(cmd), env=env)
             logger.info(f"Launched {self.app_entry.name}: {cmd}")
+            if self.config.bounce_on_launch:
+                self.start_bounce()
         except (SubprocessError, OSError) as e:
             logger.error(f"Failed to launch {self.app_entry.name}: {e}")
 
@@ -97,10 +128,14 @@ class AppIcon(QWidget):
         logger.debug(f"Started bounce animation for {self.app_entry.name}")
 
     def stop_bounce(self):
-        """Stop bounce animation and restore position."""
+        """Stop bounce animation and restore offset."""
         if self.bounce_animation:
             self.bounce_animation.stop()
             self.bounce_animation = None
+        self._bounce_offset = 0.0
+        dock = self._dock_bar()
+        if dock is not None:
+            dock.update()
 
     def set_badge_count(self, count: int):
         self.badge_count = count
@@ -115,6 +150,53 @@ class AppIcon(QWidget):
         if self.parent():
             self.parent().update()
         logger.debug(f"Progress set to {progress} for {self.app_entry.name}")
+
+    # ------------------------------------------------------------------ #
+    #  Window click behaviour (activate / cycle / minimize)
+    # ------------------------------------------------------------------ #
+
+    def activate_or_minimize(self):
+        """Left-click behaviour for a running app.
+
+        - click_to_minimize enabled and the app's active window is focused → minimize
+        - multiple windows → cycle to the next one
+        - otherwise → activate the first window
+        """
+        from . import window_control
+
+        wids = list(self.app_entry.window_ids)
+        if not wids:
+            return
+
+        active = window_control.get_active_window_id()
+        if (
+            self.config.click_to_minimize
+            and active is not None
+            and str(active) in [str(w) for w in wids]
+        ):
+            window_control.minimize_window(active)
+            return
+
+        target = wids[0]
+        if len(wids) > 1 and active is not None:
+            ids = [str(w) for w in wids]
+            try:
+                idx = ids.index(str(active))
+                target = wids[(idx + 1) % len(wids)]
+            except ValueError:
+                pass
+        window_control.activate_window(target)
+
+    def close_all_windows(self):
+        """Close every window of this app."""
+        from . import window_control
+        for wid in self.app_entry.window_ids:
+            window_control.close_window(wid)
+        logger.info(f"Closed {len(self.app_entry.window_ids)} windows of {self.app_entry.name}")
+
+    # ------------------------------------------------------------------ #
+    #  Window preview
+    # ------------------------------------------------------------------ #
 
     def show_preview(self):
         """Show window preview tooltip."""
@@ -155,14 +237,27 @@ class AppIcon(QWidget):
             self.preview_widget.deleteLater()
             self.preview_widget = None
 
+    # ------------------------------------------------------------------ #
+    #  Mouse handling
+    # ------------------------------------------------------------------ #
+
     def mousePressEvent(self, event):
         """Handle mouse press for drag start."""
         if event.button() == Qt.MouseButton.LeftButton:
             self.drag_start_pos = event.pos()
         super().mousePressEvent(event)
 
+    def _forward_zoom(self, pos):
+        """Forward a local mouse position to the DockBar zoom engine."""
+        dock = self._dock_bar()
+        if dock is not None and hasattr(dock, "_apply_zoom"):
+            dock._apply_zoom(self.mapToGlobal(pos).x())
+
     def mouseMoveEvent(self, event):
-        """Handle mouse move for drag initiation."""
+        """Handle mouse move: zoom tracking while hovering, drag initiation."""
+        # Always track zoom while the cursor is over the icon
+        self._forward_zoom(event.pos())
+
         if not self.app_entry.is_pinned:
             return
         if not (event.buttons() & Qt.MouseButton.LeftButton):
@@ -188,14 +283,18 @@ class AppIcon(QWidget):
     def mouseReleaseEvent(self, event):
         """Handle mouse clicks."""
         if event.button() == Qt.MouseButton.RightButton:
+            # Optional raise-on-right-click behaviour
+            if (self.config.right_click_raises and self.app_entry.is_running
+                    and self.app_entry.window_ids):
+                from . import window_control
+                window_control.activate_window(self.app_entry.window_ids[0])
             from .context_menu import create_icon_context_menu
             menu = create_icon_context_menu(self, self)
             if menu is not None:  # None on Wayland (overlay shown directly)
                 menu.exec(event.globalPosition().toPoint())
         elif event.button() == Qt.MouseButton.LeftButton:
             if self.app_entry.is_running and self.app_entry.window_ids:
-                from . import window_control
-                window_control.activate_window(self.app_entry.window_ids[0])
+                self.activate_or_minimize()
             else:
                 self.launch_app()
         else:
@@ -229,4 +328,3 @@ class AppIcon(QWidget):
 
     def paintEvent(self, event):
         """No-op: DockBar paints us directly."""
-        pass

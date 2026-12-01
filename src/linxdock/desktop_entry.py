@@ -125,24 +125,21 @@ class DesktopIndex:
     # ------------------------------------------------------------------ #
 
     def _build(self):
-        all_dirs = find_desktop_files() + [
-            p for d in _FLATPAK_DIRS
-            for p in (Path(d).glob("*.desktop") if Path(d).exists() else [])
-            if str(p) not in find_desktop_files()
-        ]
-        # Collect unique paths
-        paths = list(dict.fromkeys(
-            find_desktop_files() +
-            [str(p) for d in _FLATPAK_DIRS
-             for p in (Path(d).glob("*.desktop") if Path(d).exists() else [])]
-        ))
-
-        # Record mtimes of watched dirs
-        watched = [
+        # Scan each directory once, then add flatpak dirs (deduplicated)
+        scanned: list[str] = []
+        dirs = [
             "/usr/share/applications",
             "/usr/local/share/applications",
             str(Path.home() / ".local/share/applications"),
         ] + _FLATPAK_DIRS
+        for d in dirs:
+            dpath = Path(d)
+            if dpath.exists():
+                scanned.extend(str(p) for p in dpath.glob("*.desktop"))
+        paths = list(dict.fromkeys(scanned))
+
+        # Record mtimes of watched dirs
+        watched = dirs
         self._mtimes = {}
         for d in watched:
             try:
@@ -206,6 +203,9 @@ class DesktopIndex:
         d = desktop.lower() if desktop else ""
         c = cls.lower() if cls else ""
         r = resource_name.lower() if resource_name else ""
+        # KWin's desktopFileName may come with or without the .desktop suffix
+        if d.endswith(".desktop"):
+            d = d[: -len(".desktop")]
 
         for key, index in [
             (d, self.by_basename),

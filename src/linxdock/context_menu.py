@@ -6,8 +6,20 @@ import shlex
 import subprocess
 from subprocess import SubprocessError
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +32,18 @@ def _clean_env() -> dict:
     env = os.environ.copy()
     env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
     return env
+
+
+def _dock_bar_of(widget) -> "object | None":
+    """Find the DockBar ancestor of a widget (or the widget itself)."""
+    if hasattr(widget, "_icon_slots"):
+        return widget
+    w = widget
+    while w is not None:
+        if hasattr(w, "_icon_slots"):
+            return w
+        w = w.parent() if hasattr(w, "parent") else None
+    return None
 
 
 def _make_menu_widget(items: list) -> QWidget:
@@ -76,6 +100,116 @@ def _show_overlay_menu(items: list, anchor_global, parent_widget, dock_window=No
         btn.clicked.connect(popup.close)
 
 
+# ------------------------------------------------------------------ #
+#  Pin / unpin helpers
+# ------------------------------------------------------------------ #
+
+def _pin_app(icon_widget, app):
+    dock_bar = _dock_bar_of(icon_widget)
+    if dock_bar is None:
+        logger.error("Pin: no DockBar found")
+        return
+    dock_bar.pin_app(app.desktop_path)
+    logger.info(f"Pinned {app.desktop_path}")
+
+
+def _unpin_app(icon_widget, app):
+    dock_bar = _dock_bar_of(icon_widget)
+    if dock_bar is None:
+        logger.error("Unpin: no DockBar found")
+        return
+    dock_bar.unpin_app(app.desktop_path)
+    logger.info(f"Unpinned {app.desktop_path}")
+
+
+def _close_all_windows(icon_widget, app):
+    if hasattr(icon_widget, "close_all_windows"):
+        icon_widget.close_all_windows()
+        return
+    # Fallback for icon widgets without the helper
+    from . import window_control
+    for wid in app.window_ids:
+        window_control.close_window(wid)
+
+
+# ------------------------------------------------------------------ #
+#  Properties dialog
+# ------------------------------------------------------------------ #
+
+def show_properties(app, parent=None):
+    """Show an app properties dialog.
+
+    Parent is intentionally set to None on Wayland to avoid inheriting the
+    layer-shell window geometry (which would make the dialog fill the screen).
+    """
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QGuiApplication
+
+    # On Wayland the dock window IS the layer-shell surface; using it as the
+    # QDialog parent causes the compositor to size the dialog identically.
+    # Pass None so the dialog is an independent top-level window.
+    dlg_parent = None
+    if QGuiApplication.platformName() != "wayland":
+        dlg_parent = parent  # X11: native parenting is fine
+
+    dlg = QDialog(dlg_parent)
+    dlg.setWindowTitle(f"{app.name} — Properties")
+    dlg.setWindowFlags(
+        Qt.WindowType.Dialog
+        | Qt.WindowType.WindowCloseButtonHint
+    )
+    dlg.setFixedWidth(460)
+    dlg.setStyleSheet(
+        "QDialog { background-color: rgba(30,30,46,245); color: white; }"
+        " QLabel { color: rgba(255,255,255,200); }"
+    )
+
+    layout = QFormLayout(dlg)
+    layout.setContentsMargins(16, 16, 16, 16)
+    layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+
+    from .icon_theme import get_icon
+    icon_label = QLabel()
+    icon = get_icon(app.icon_name, 48)
+    icon_label.setPixmap(icon.pixmap(QSize(48, 48)))
+    layout.addRow("Icon:", icon_label)
+
+    layout.addRow("Name:", QLabel(app.name))
+    layout.addRow("Desktop file:", QLabel(app.desktop_path))
+    layout.addRow("Exec:", QLabel(app.exec_cmd or "—"))
+    layout.addRow("Icon name:", QLabel(app.icon_name))
+    layout.addRow("StartupWMClass:", QLabel(app.startup_wm_class or "—"))
+    layout.addRow("Running:", QLabel("Yes" if app.is_running else "No"))
+    layout.addRow("Windows:", QLabel(str(len(app.window_ids))))
+    if app.actions:
+        layout.addRow("Actions:", QLabel(", ".join(app.actions.keys())))
+
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    buttons.rejected.connect(dlg.reject)
+    buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(dlg.accept)
+    layout.addRow(buttons)
+
+    dlg.adjustSize()
+    dlg.exec()
+    logger.debug(f"Showed properties for {app.name}")
+
+
+def show_about(parent=None):
+    """Show the About dialog."""
+    from . import __version__
+    QMessageBox.about(
+        parent, "About linxdock",
+        f"<b>linxdock</b> v{__version__}<br><br>"
+        "A macOS-style dock panel for Linux.<br>"
+        "PyQt6 · Wayland layer-shell / X11",
+    )
+    logger.info("About dialog shown")
+
+
+# ------------------------------------------------------------------ #
+#  Icon context menu
+# ------------------------------------------------------------------ #
+
 def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     """Create context menu for app icon.
 
@@ -84,6 +218,27 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     """
     from .layer_shell import layer_shell_active
     app = icon_widget.app_entry
+
+    def _pin(): _pin_app(icon_widget, app)
+    def _unpin(): _unpin_app(icon_widget, app)
+    def _close(): _close_all_windows(icon_widget, app)
+
+    def _props():
+        # In layer-shell mode every in-process dialog becomes a fullscreen
+        # layer surface, so show Properties in a clean child process.
+        if layer_shell_active():
+            from .dialog_runner import spawn_dialog
+            spawn_dialog("properties", [app.desktop_path])
+        else:
+            show_properties(app, icon_widget.window() if icon_widget.parent() else None)
+
+    window_count = len(app.window_ids)
+    if window_count == 1:
+        close_text = "Close Window"
+    elif window_count > 1:
+        close_text = f"Close All Windows ({window_count})"
+    else:
+        close_text = None
 
     if layer_shell_active():
         items = []
@@ -95,19 +250,20 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         if app.actions:
             items.append(_SEP)
         if app.is_pinned:
-            items.append(("Unpin from Dock", lambda: logger.info(f"TODO: Unpin {app.desktop_path}"), True))
+            items.append(("Unpin from Dock", _unpin, True))
         else:
-            items.append(("Pin to Dock", lambda: logger.info(f"TODO: Pin {app.desktop_path}"), True))
+            items.append(("Pin to Dock", _pin, True))
+        if close_text:
+            items.append(_SEP)
+            items.append((close_text, _close, True))
         items.append(_SEP)
-        items.append(("Properties", lambda: show_properties(app), True))
+        items.append(("Properties", _props, True))
 
         dock_window = icon_widget.window()
         anchor = dock_window.local_to_screen(icon_widget.mapTo(dock_window, icon_widget.rect().center()))
         _show_overlay_menu(items, anchor, icon_widget, dock_window=dock_window)
         logger.info("overlay popup: icon context menu")
         return None
-
-    # X11 / native path
     logger.info("native popup: icon context menu")
     menu = QMenu(parent)
     if not app.is_running:
@@ -121,14 +277,90 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         menu.addSeparator()
     if app.is_pinned:
         pin_action = menu.addAction(QIcon.fromTheme("list-remove"), "Unpin from Dock")
-        pin_action.triggered.connect(lambda: logger.info(f"TODO: Unpin {app.desktop_path}"))
+        pin_action.triggered.connect(_unpin)
     else:
         pin_action = menu.addAction(QIcon.fromTheme("list-add"), "Pin to Dock")
-        pin_action.triggered.connect(lambda: logger.info(f"TODO: Pin {app.desktop_path}"))
+        pin_action.triggered.connect(_pin)
+    if close_text:
+        menu.addSeparator()
+        close_action = menu.addAction(QIcon.fromTheme("window-close"), close_text)
+        close_action.triggered.connect(_close)
     menu.addSeparator()
     props_action = menu.addAction(QIcon.fromTheme("document-properties"), "Properties")
-    props_action.triggered.connect(lambda: show_properties(app))
+    props_action.triggered.connect(_props)
     return menu
+
+
+# ------------------------------------------------------------------ #
+#  Dock (empty area) context menu
+# ------------------------------------------------------------------ #
+
+def _add_application(parent):
+    from .app_chooser import choose_application
+    from .dock_bar import SEPARATOR_TOKEN
+    dock_bar = _dock_bar_of(parent)
+    if dock_bar is None:
+        return
+    exclude = {p for p in dock_bar.config.pinned_apps if p != SEPARATOR_TOKEN}
+    for children in dock_bar.config.pinned_folders.values():
+        exclude.update(children)
+
+    from .layer_shell import layer_shell_active
+    if layer_shell_active():
+        # Wayland+layer-shell: in-process dialogs would open fullscreen.
+        import json
+        from .dialog_runner import spawn_dialog
+
+        def _pin_result(path):
+            if path:
+                dock_bar.pin_app(path)
+                logger.info(f"Added application via dialog: {path}")
+
+        spawn_dialog("appchooser", [json.dumps(sorted(exclude))], on_result=_pin_result)
+        return
+
+    path = choose_application(parent.window() if parent.parent() else None, exclude)
+    if path:
+        dock_bar.pin_app(path)
+        logger.info(f"Added application via dialog: {path}")
+
+
+def _add_folder(parent):
+    from .app_chooser import ask_folder_name
+    dock_bar = _dock_bar_of(parent)
+    if dock_bar is None:
+        return
+
+    from .layer_shell import layer_shell_active
+    if layer_shell_active():
+        import json
+        from .dialog_runner import spawn_dialog
+
+        def _folder_result(name):
+            if name:
+                dock_bar.add_folder(name)
+                logger.info(f"Added folder via dialog: {name}")
+
+        spawn_dialog(
+            "foldername",
+            [json.dumps(list(dock_bar.config.pinned_folders.keys()))],
+            on_result=_folder_result,
+        )
+        return
+
+    name = ask_folder_name(parent.window() if parent.parent() else None,
+                           existing=list(dock_bar.config.pinned_folders.keys()))
+    if name:
+        dock_bar.add_folder(name)
+        logger.info(f"Added folder via dialog: {name}")
+
+
+def _add_separator(parent):
+    dock_bar = _dock_bar_of(parent)
+    if dock_bar is None:
+        return
+    dock_bar.add_separator()
+    logger.info("Added separator")
 
 
 def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
@@ -139,13 +371,20 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
     """
     from .layer_shell import layer_shell_active
 
+    def _prefs(): open_preferences_dialog(dock_bar, parent)
+    def _add_app(): _add_application(parent)
+    def _add_folder(): _add_folder(parent)
+    def _add_sep(): _add_separator(parent)
+
     if layer_shell_active():
         items = [
-            ("Add Application...", lambda: logger.info("TODO: Add application dialog"), True),
+            ("Add Application...", _add_app, True),
+            ("Add Folder...", _add_folder, True),
+            ("Add Separator", _add_sep, True),
             _SEP,
-            ("Preferences", lambda: open_preferences_dialog(dock_bar, parent), True),
+            ("Preferences", _prefs, True),
             _SEP,
-            ("About linxdock", lambda: logger.info("linxdock v0.1.0"), True),
+            ("About linxdock", lambda: show_about(parent.window() if parent.parent() else None), True),
         ]
         dock_window = parent.window()
         anchor = dock_window.local_to_screen(parent.mapTo(dock_window, parent.rect().center()))
@@ -156,23 +395,58 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
     logger.info("native popup: dock context menu")
     menu = QMenu(parent)
     add_app_action = menu.addAction(QIcon.fromTheme("list-add"), "Add Application...")
-    add_app_action.triggered.connect(lambda: logger.info("TODO: Add application dialog"))
+    add_app_action.triggered.connect(_add_app)
+    add_folder_action = menu.addAction(QIcon.fromTheme("folder-new"), "Add Folder...")
+    add_folder_action.triggered.connect(_add_folder)
+    add_sep_action = menu.addAction(QIcon.fromTheme("view-separator"), "Add Separator")
+    add_sep_action.triggered.connect(_add_sep)
     menu.addSeparator()
     prefs_action = menu.addAction(QIcon.fromTheme("preferences-system"), "Preferences")
-    prefs_action.triggered.connect(lambda: open_preferences_dialog(dock_bar, parent))
+    prefs_action.triggered.connect(_prefs)
     menu.addSeparator()
     about_action = menu.addAction(QIcon.fromTheme("help-about"), "About linxdock")
-    about_action.triggered.connect(lambda: logger.info("linxdock v0.1.0"))
+    about_action.triggered.connect(lambda: show_about(parent.window() if parent.parent() else None))
     return menu
 
 
 def open_preferences_dialog(dock_bar, parent):
-    """Open preferences dialog."""
+    """Open preferences dialog (singleton — an existing dialog is raised).
+
+    On Wayland+layer-shell the dialog runs in a child process (see
+    dialog_runner) and the dock applies the config it saves via the
+    QFileSystemWatcher installed by DockWindow.
+    """
+    from .layer_shell import layer_shell_active
+
+    if layer_shell_active():
+        from .dialog_runner import spawn_dialog
+
+        proc = getattr(open_preferences_dialog, "_proc", None)
+        if proc is not None:
+            logger.info("Preferences dialog already open (child process)")
+            return
+        proc = spawn_dialog("preferences")
+        open_preferences_dialog._proc = proc
+
+        def _done(_code):
+            open_preferences_dialog._proc = None
+
+        if proc is not None:
+            proc.finished.connect(_done)
+        return
+
     from .preferences import PreferencesDialog
-    dialog = PreferencesDialog(dock_bar.config, None)
+
+    if getattr(open_preferences_dialog, "_dialog", None) is not None:
+        dlg = open_preferences_dialog._dialog
+        dlg.raise_()
+        dlg.activateWindow()
+        return
+    dlg = PreferencesDialog(dock_bar.config, None)
+    open_preferences_dialog._dialog = dlg
 
     def on_config_changed(new_config):
-        dock_bar.config = new_config
+        dock_bar.apply_config(new_config)
         dock_window = parent.window()
         if hasattr(dock_window, "config"):
             dock_window.config = new_config
@@ -180,8 +454,10 @@ def open_preferences_dialog(dock_bar, parent):
             dock_window.position_dock()
         logger.info(f"Config applied: icon_size={new_config.icon_size}")
 
-    dialog.config_changed.connect(on_config_changed)
-    dialog.exec()
+    dlg.config_changed.connect(on_config_changed)
+    dlg.finished.connect(lambda _: setattr(open_preferences_dialog, "_dialog", None))
+    dlg.exec()
+    open_preferences_dialog._dialog = None
 
 
 def launch_action_cmd(cmd: str):
@@ -193,11 +469,3 @@ def launch_action_cmd(cmd: str):
         logger.info(f"Launched action: {cmd}")
     except (SubprocessError, OSError) as e:
         logger.error(f"Failed to launch action: {e}")
-
-
-def show_properties(app):
-    """Show app properties (placeholder)."""
-    logger.info(f"Properties for {app.name}:")
-    logger.info(f"  Desktop file: {app.desktop_path}")
-    logger.info(f"  Exec: {app.exec_cmd}")
-    logger.info(f"  Icon: {app.icon_name}")

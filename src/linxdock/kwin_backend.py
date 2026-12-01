@@ -14,7 +14,9 @@ from PyQt6.QtDBus import (
 
 logger = logging.getLogger(__name__)
 
-_SERVICE = "com.example.linxdock"
+_SERVICE = "com.example.linxdock.kwin"  # dedicated name: the main 'com.example.linxdock'
+# name is (re)taken by dbus_service.py (dbus-python), which would steal KWin's
+# callDBus deliveries away from this object and break window tracking.
 _PATH = "/kwin"
 _IFACE = "com.example.linxdock.KWin"
 
@@ -44,7 +46,7 @@ function snapshot() {
     });
   }
   callDBus(
-    "com.example.linxdock", "/kwin",
+    "com.example.linxdock.kwin", "/kwin",
     "com.example.linxdock.KWin", "WindowsChanged",
     JSON.stringify(out)
   );
@@ -55,7 +57,7 @@ workspace.windowRemoved.connect(snapshot);
 workspace.windowActivated.connect(snapshot);
 """
 
-# Activation script template — {id} replaced with a JSON string literal.
+# Window-control script templates — {id} replaced with a JSON string literal.
 _ACTIVATE_TMPL = """\
 (function() {{
   var wins = workspace.windowList();
@@ -70,6 +72,33 @@ _ACTIVATE_TMPL = """\
 }})();
 """
 
+_MINIMIZE_TMPL = """\
+(function() {{
+  var wins = workspace.windowList();
+  for (var i = 0; i < wins.length; i++) {{
+    var w = wins[i];
+    if (String(w.internalId) === {id}) {{
+      w.minimized = true;
+      break;
+    }}
+  }}
+}})();
+"""
+
+_CLOSE_TMPL = """\
+(function() {{
+  var wins = workspace.windowList();
+  for (var i = 0; i < wins.length; i++) {{
+    var w = wins[i];
+    if (String(w.internalId) === {id}) {{
+      w.closeWindow();
+      break;
+    }}
+  }}
+}})();
+"""
+
+
 
 class _KWinDBusObject(QObject):
     """D-Bus adaptor object exposed at _PATH / _IFACE."""
@@ -77,7 +106,7 @@ class _KWinDBusObject(QObject):
     windows_changed = pyqtSignal(str)  # raw JSON string
 
     @pyqtSlot(str)
-    def WindowsChanged(self, json_str: str):  # noqa: N802 — must match D-Bus method name
+    def WindowsChanged(self, json_str: str):
         try:
             self.windows_changed.emit(json_str)
         except Exception as e:
@@ -100,6 +129,7 @@ class KWinBackend(QObject):
         self._dbus_obj.windows_changed.connect(self._on_raw)
         self._monitor_tmp: str | None = None
         self._registered = False
+        self._active_window: str | None = None
 
     # ------------------------------------------------------------------ #
     #  Public API
@@ -135,24 +165,41 @@ class KWinBackend(QObject):
 
     def activate(self, window_id) -> bool:
         """Raise and un-minimise window_id (KWin internalId string)."""
+        return self._run_window_script(_ACTIVATE_TMPL, window_id)
+
+    def minimize(self, window_id) -> bool:
+        """Minimize window_id (KWin internalId string)."""
+        return self._run_window_script(_MINIMIZE_TMPL, window_id)
+
+    def close(self, window_id) -> bool:
+        """Close window_id (KWin internalId string)."""
+        return self._run_window_script(_CLOSE_TMPL, window_id)
+
+    def get_active_window(self):
+        """Return the internalId of the active window, or None."""
+        return self._active_window
+
+    def _run_window_script(self, template: str, window_id) -> bool:
+        """Load, run and unload a one-shot window-control script."""
         try:
-            wid_json = json.dumps(str(window_id))
-            script = _ACTIVATE_TMPL.format(id=wid_json)
-            tmp = self._write_tmp(script, suffix="_activate.js")
+            script = template.format(id=json.dumps(str(window_id)))
+            tmp = self._write_tmp(script, suffix="_winctl.js")
+            # Unload any previous one-shot first; the freshly loaded script
+            # must stay loaded until KWin has actually executed it.
+            self._unload_script(_ACTIVATE_PLUGIN)
+            script_id = self._load_script(tmp, _ACTIVATE_PLUGIN)
+            if script_id < 0:
+                return False
+            self._run_script(script_id)
+            # Clean up the temp file only; the script itself is unloaded on
+            # the next invocation (unloading immediately can race the run()).
             try:
-                script_id = self._load_script(tmp, _ACTIVATE_PLUGIN)
-                if script_id < 0:
-                    return False
-                self._run_script(script_id)
-            finally:
-                self._unload_script(_ACTIVATE_PLUGIN)
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
+                os.unlink(tmp)
+            except OSError:
+                pass
             return True
         except Exception as e:
-            logger.error(f"KWinBackend.activate({window_id}): {e}")
+            logger.error(f"KWinBackend window control for {window_id}: {e}")
             return False
 
     # ------------------------------------------------------------------ #
@@ -247,6 +294,7 @@ class KWinBackend(QObject):
         try:
             windows = json.loads(json_str)
             apps: dict[str, list[str]] = {}
+            active = None
             for w in windows:
                 desktop_path = self._index.match(
                     w.get("desktop", ""),
@@ -256,6 +304,13 @@ class KWinBackend(QObject):
                 if not desktop_path:
                     continue
                 apps.setdefault(desktop_path, []).append(str(w["id"]))
+                if w.get("active"):
+                    active = str(w["id"])
+            self._active_window = active
             self.windows_changed.emit(apps)
+            logger.info(
+                f"KWinBackend: {len(windows)} windows tracked, "
+                f"{len(apps)} matched to desktop entries"
+            )
         except Exception as e:
             logger.error(f"KWinBackend._on_raw: {e}")

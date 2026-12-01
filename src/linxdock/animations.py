@@ -17,8 +17,12 @@ logger = logging.getLogger(__name__)
 def create_bounce_animation(widget: QWidget, height: int = 20) -> QSequentialAnimationGroup:
     """Create bounce animation (3 bounces with decreasing height).
 
+    Animates the float property "bounceOffset" on the widget (pyqtProperty),
+    which the parent DockBar reads while painting so the bounce is visible
+    even though the icon widget itself is only a hit-test area.
+
     Args:
-        widget: Widget to animate
+        widget: Widget to animate (must expose a "bounceOffset" float property)
         height: Initial bounce height in pixels
 
     Returns:
@@ -26,54 +30,35 @@ def create_bounce_animation(widget: QWidget, height: int = 20) -> QSequentialAni
     """
     group = QSequentialAnimationGroup()
 
-    original_pos = widget.pos()
+    def _leg(up_height: int, up_ms: int, down_ms: int):
+        """Build one up/down bounce leg, starting from rest (offset 0)."""
+        up = QPropertyAnimation(widget, b"bounceOffset")
+        up.setDuration(up_ms)
+        up.setStartValue(0.0)
+        up.setEndValue(float(up_height))
+        up.setEasingCurve(QEasingCurve.Type.OutQuad)
+
+        down = QPropertyAnimation(widget, b"bounceOffset")
+        down.setDuration(down_ms)
+        down.setStartValue(float(up_height))
+        down.setEndValue(0.0)
+        down.setEasingCurve(QEasingCurve.Type.InQuad)
+        return up, down
 
     # First bounce (full height)
-    bounce1_up = QPropertyAnimation(widget, b"pos")
-    bounce1_up.setDuration(100)
-    bounce1_up.setStartValue(original_pos)
-    bounce1_up.setEndValue(QPoint(original_pos.x(), original_pos.y() - height))
-    bounce1_up.setEasingCurve(QEasingCurve.Type.OutQuad)
-
-    bounce1_down = QPropertyAnimation(widget, b"pos")
-    bounce1_down.setDuration(100)
-    bounce1_down.setStartValue(QPoint(original_pos.x(), original_pos.y() - height))
-    bounce1_down.setEndValue(original_pos)
-    bounce1_down.setEasingCurve(QEasingCurve.Type.InQuad)
-
+    b1u, b1d = _leg(height, 100, 100)
     # Second bounce (2/3 height)
-    bounce2_up = QPropertyAnimation(widget, b"pos")
-    bounce2_up.setDuration(80)
-    bounce2_up.setStartValue(original_pos)
-    bounce2_up.setEndValue(QPoint(original_pos.x(), original_pos.y() - int(height * 0.67)))
-    bounce2_up.setEasingCurve(QEasingCurve.Type.OutQuad)
-
-    bounce2_down = QPropertyAnimation(widget, b"pos")
-    bounce2_down.setDuration(80)
-    bounce2_down.setStartValue(QPoint(original_pos.x(), original_pos.y() - int(height * 0.67)))
-    bounce2_down.setEndValue(original_pos)
-    bounce2_down.setEasingCurve(QEasingCurve.Type.InQuad)
-
+    b2u, b2d = _leg(int(height * 0.67), 80, 80)
     # Third bounce (1/3 height)
-    bounce3_up = QPropertyAnimation(widget, b"pos")
-    bounce3_up.setDuration(60)
-    bounce3_up.setStartValue(original_pos)
-    bounce3_up.setEndValue(QPoint(original_pos.x(), original_pos.y() - int(height * 0.33)))
-    bounce3_up.setEasingCurve(QEasingCurve.Type.OutQuad)
-
-    bounce3_down = QPropertyAnimation(widget, b"pos")
-    bounce3_down.setDuration(60)
-    bounce3_down.setStartValue(QPoint(original_pos.x(), original_pos.y() - int(height * 0.33)))
-    bounce3_down.setEndValue(original_pos)
-    bounce3_down.setEasingCurve(QEasingCurve.Type.InQuad)
+    b3u, b3d = _leg(int(height * 0.33), 60, 60)
 
     # Add all to sequence
-    group.addAnimation(bounce1_up)
-    group.addAnimation(bounce1_down)
-    group.addAnimation(bounce2_up)
-    group.addAnimation(bounce2_down)
-    group.addAnimation(bounce3_up)
-    group.addAnimation(bounce3_down)
+    group.addAnimation(b1u)
+    group.addAnimation(b1d)
+    group.addAnimation(b2u)
+    group.addAnimation(b2d)
+    group.addAnimation(b3u)
+    group.addAnimation(b3d)
 
     logger.debug(f"Created bounce animation for {widget.objectName()}")
     return group

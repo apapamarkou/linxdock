@@ -59,7 +59,6 @@ class DockWindow(QWidget):
         self.task_manager = None
         self.kwin_backend = None
 
-        from PyQt6.QtGui import QGuiApplication
         is_kde = "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
         if self.is_wayland and is_kde:
             self._start_kwin_backend()
@@ -78,12 +77,46 @@ class DockWindow(QWidget):
         if self.screen():
             self.screen().geometryChanged.connect(lambda _: self.position_dock())
 
+        # Watch the config file so Preferences (run as a child process on
+        # Wayland+layer-shell) is applied live when it saves.
+        from PyQt6.QtCore import QFileSystemWatcher
+        from .config import get_config_path
+        self._config_watcher = QFileSystemWatcher([str(get_config_path())], self)
+        self._config_reload_timer = QTimer(self)
+        self._config_reload_timer.setSingleShot(True)
+        self._config_reload_timer.timeout.connect(self._reload_config_if_changed)
+        self._config_watcher.fileChanged.connect(self._on_config_file_changed)
+
+    def _on_config_file_changed(self, _path: str):
+        # Re-add (the file may have been replaced) and debounce
+        from .config import get_config_path
+        path = str(get_config_path())
+        if path not in self._config_watcher.files():
+            self._config_watcher.addPath(path)
+        self._config_reload_timer.start(500)
+
+    def _reload_config_if_changed(self):
+        from dataclasses import asdict
+        from .config import load_config
+
+        try:
+            new_config = load_config()
+        except Exception as e:
+            logger.error(f"Config reload failed: {e}")
+            return
+        if asdict(new_config) == asdict(self.config):
+            return  # our own save (pin/unpin), nothing to apply
+        logger.info("Config changed on disk (Preferences); applying")
+        self.config = new_config
+        self.dock_bar.apply_config(new_config)
+        self.position_dock()
+
     def _start_kwin_backend(self):
         """Start KWinBackend for KDE Plasma 6 Wayland."""
         try:
+            from . import window_control
             from .desktop_entry import DesktopIndex
             from .kwin_backend import KWinBackend
-            from . import window_control
             index = DesktopIndex()
             self.kwin_backend = KWinBackend(index, self)
             self.kwin_backend.windows_changed.connect(self._on_running_apps_changed)
@@ -202,16 +235,7 @@ class DockWindow(QWidget):
             logger.debug(f"strut failed: {e}")
 
     def _on_running_apps_changed(self, apps):
-        if not hasattr(self, "_prev_apps"):
-            self._prev_apps = {}
-        if self.config.bounce_on_launch:
-            for dp, wids in apps.items():
-                if dp not in self._prev_apps and wids:
-                    for icon in self.dock_bar.pinned_icons:
-                        if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
-                            icon.start_bounce()
-                            break
-        self._prev_apps = apps.copy()
+        # update_running_apps handles indicators and bounce-on-launch
         self.dock_bar.update_running_apps(apps)
 
     def _init_auto_hide(self):
@@ -283,9 +307,7 @@ class DockWindow(QWidget):
         pos = self.config.position
         if pos == "bottom":
             origin_x, origin_y = 0, screen_h - win_h
-        elif pos == "top":
-            origin_x, origin_y = 0, 0
-        elif pos == "left":
+        elif pos == "top" or pos == "left":
             origin_x, origin_y = 0, 0
         else:  # right
             origin_x, origin_y = screen_w - win_w, 0

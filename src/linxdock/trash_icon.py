@@ -28,7 +28,6 @@ class TrashIcon(QWidget):
 
     def setup_ui(self):
         """Load pixmap; transparent hit-test widget."""
-        from PyQt6.QtCore import QSize
         self.setAcceptDrops(True)
         self.setToolTip("Trash")
         self.update_icon()
@@ -50,8 +49,8 @@ class TrashIcon(QWidget):
 
     def open_trash(self):
         """Open file manager to trash location."""
-        from PyQt6.QtGui import QDesktopServices
         from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
         success = QDesktopServices.openUrl(QUrl("trash:///"))
         if not success:
             trash_path = Path.home() / ".local/share/Trash/files"
@@ -162,7 +161,6 @@ class TrashIcon(QWidget):
     def paintEvent(self, event):
         """No-op: DockBar paints us. Draw hover ring only."""
         if self.drag_hover:
-            from PyQt6.QtCore import QRect
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QPen(QColor(243, 139, 168, 160), 3))
