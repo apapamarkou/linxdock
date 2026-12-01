@@ -62,6 +62,10 @@ class DockWindow(QWidget):
         is_kde = "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
         if self.is_wayland and is_kde:
             self._start_kwin_backend()
+            # Re-arm the monitor 500ms after the event loop starts so KWin's
+            # initial callDBus() snapshot lands on an active message queue.
+            if self.kwin_backend is not None:
+                QTimer.singleShot(500, self.kwin_backend._load_monitor)
         else:
             self.task_manager = TaskManager(self)
             self.task_manager.running_apps_changed.connect(self._on_running_apps_changed)
@@ -202,7 +206,12 @@ class DockWindow(QWidget):
             )
 
     def update_input_region(self):
-        """Restrict input to the visible dock area (transparent area passes clicks through)."""
+        """Restrict input to the visible dock area.
+
+        On Wayland, setMask translates to wl_surface.set_input_region so the
+        transparent areas outside the panel pass clicks through to windows below.
+        """
+        from PyQt6.QtGui import QGuiApplication
         screen = self.screen() or QApplication.primaryScreen()
         if not screen:
             return
@@ -214,6 +223,8 @@ class DockWindow(QWidget):
         zoom_factor = self.config.zoom_factor
         w = min(int(panel_w * zoom_factor), screen_w)
         x = max(0, pl + (panel_w - w) // 2)
+        logger.debug("update_input_region: panel_w=%d pl=%d mask x=%d w=%d win_h=%d",
+                     panel_w, pl, x, w, win_h)
         self.setMask(QRegion(x, 0, w, win_h))
 
     def _set_strut(self, panel_h: int, geo):
@@ -237,6 +248,10 @@ class DockWindow(QWidget):
     def _on_running_apps_changed(self, apps):
         # update_running_apps handles indicators and bounce-on-launch
         self.dock_bar.update_running_apps(apps)
+        # Input region must be refreshed whenever the panel width changes
+        # (running icons added/removed expand or shrink the panel).
+        if self.layer_shell_active:
+            self.update_input_region()
 
     def _init_auto_hide(self):
         if not self.config.auto_hide:
@@ -314,13 +329,18 @@ class DockWindow(QWidget):
         return QPoint(origin_x + local_point.x(), origin_y + local_point.y())
 
     def panel_top_in_screen(self) -> int:
-        """Y coordinate (screen coords) of the visible panel's top edge."""
+        """Y coordinate (screen coords) of the full dock window's top edge.
+
+        This includes the zoom overflow area above the panel background.
+        Popups anchored 'above' should use this as their floor so they don't
+        overlap zoomed icons that grow upward into the overflow zone.
+        """
         screen = self.screen() or QApplication.primaryScreen()
         if not screen:
             return 0
         screen_h = screen.geometry().height()
-        panel_h, _, _ = self._dock_sizes()
-        return screen_h - panel_h
+        _, _, win_h = self._dock_sizes()
+        return screen_h - win_h
 
     def closeEvent(self, event):
         if self.task_manager is not None:

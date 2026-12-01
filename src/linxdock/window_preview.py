@@ -72,29 +72,29 @@ class WindowPreview(QWidget):
 
     def setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(4)
 
-        self.thumbnail_label = QLabel()
-        self.thumbnail_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        short = self.title_text[:40] + ("…" if len(self.title_text) > 40 else "")
+        self.title_label = QLabel(short)
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_label.setStyleSheet("color: white; font-size: 12px; font-weight: 500;")
+        layout.addWidget(self.title_label)
 
-        if _is_wayland():
-            self.thumbnail_label.setText("(preview unavailable on Wayland)")
-            self.thumbnail_label.setStyleSheet("color: rgba(255, 255, 255, 100); font-size: 10px;")
-        else:
+        # On Wayland, cross-process window capture is impossible; skip the thumbnail
+        # entirely rather than showing a "(preview unavailable)" placeholder.
+        if not _is_wayland():
+            self.thumbnail_label = QLabel()
+            self.thumbnail_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             pixmap = capture_window_thumbnail(self.window_id)
             if pixmap:
                 self.thumbnail_label.setPixmap(pixmap)
             else:
                 self.thumbnail_label.setText("No preview available")
-                self.thumbnail_label.setStyleSheet("color: rgba(255, 255, 255, 150);")
-        layout.addWidget(self.thumbnail_label)
-
-        short = self.title_text[:30] + ("..." if len(self.title_text) > 30 else "")
-        self.title_label = QLabel(short)
-        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title_label.setStyleSheet("color: white; font-size: 11px;")
-        layout.addWidget(self.title_label)
+                self.thumbnail_label.setStyleSheet("color: rgba(255, 255, 255, 150); font-size: 10px;")
+            layout.addWidget(self.thumbnail_label)
+        else:
+            self.thumbnail_label = None
 
         self.setStyleSheet("""
             QWidget {
@@ -105,7 +105,7 @@ class WindowPreview(QWidget):
         """)
 
     def refresh_thumbnail(self):
-        if _is_wayland():
+        if _is_wayland() or self.thumbnail_label is None:
             return
         pixmap = capture_window_thumbnail(self.window_id)
         if pixmap:

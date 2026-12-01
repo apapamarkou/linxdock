@@ -26,6 +26,7 @@ class WindowInfo:
     window_id: int
     title: str
     wm_class: str
+    wm_instance: str = ""
     desktop_path: str | None = None
     workspace: int = 0
     is_minimized: bool = False
@@ -102,20 +103,24 @@ class TaskManager(QThread):
                 try:
                     window = self.display.create_resource_object('window', window_id)
 
-                    # Get WM_CLASS
-                    wm_class = self.get_window_class(window)
+                    # Get WM_CLASS (instance, class)
+                    instance, cls = self.get_window_class(window)
 
                     # Get title
                     title = self.get_window_title(window)
 
                     # Skip if no class (probably not a real app window)
-                    if not wm_class:
+                    if not cls and not instance:
                         continue
+
+                    # Read _NET_WM_ALLOWED_ACTIONS to skip dock/panel-type windows
+                    # (kept simple: any normal client with a class counts)
 
                     windows.append(WindowInfo(
                         window_id=window_id,
                         title=title,
-                        wm_class=wm_class,
+                        wm_class=cls,
+                        wm_instance=instance,
                         desktop_path=None  # Will match later
                     ))
                 except (Xlib.error.XError, AttributeError) as e:
@@ -129,16 +134,21 @@ class TaskManager(QThread):
             logger.error(f"Failed to get client list: {e}")
             return []
 
-    def get_window_class(self, window) -> str:
-        """Get WM_CLASS property."""
+    def get_window_class(self, window) -> tuple[str, str]:
+        """Get WM_CLASS property.
+
+        Returns:
+            (instance, class) tuple — both lowercased strings, empty if unavailable.
+        """
         try:
             wm_class = window.get_wm_class()
             if wm_class:
-                # WM_CLASS returns (instance, class), we want class
-                return wm_class[1] if len(wm_class) > 1 else wm_class[0]
+                instance = (wm_class[0] or "").lower()
+                cls = (wm_class[1] if len(wm_class) > 1 else wm_class[0] or "").lower()
+                return instance, cls
         except (Xlib.error.XError, AttributeError):
             pass
-        return ""
+        return "", ""
 
     def get_window_title(self, window) -> str:
         """Get window title (_NET_WM_NAME or WM_NAME)."""
@@ -175,14 +185,24 @@ class TaskManager(QThread):
             desktop_path = None
             if self.desktop_index is not None:
                 try:
-                    desktop_path = self.desktop_index.match(
-                        "", window.wm_class, window.wm_class
-                    )
+                    # Match by instance (WM_CLASS[0]) first, then class —
+                    # instance often matches StartupWMClass / exec basename.
+                    for candidate in (window.wm_instance, window.wm_class):
+                        if not candidate:
+                            continue
+                        desktop_path = self.desktop_index.match(
+                            "", candidate, candidate
+                        )
+                        if desktop_path:
+                            break
                 except Exception as e:
                     logger.debug(f"DesktopIndex.match failed: {e}")
 
             if not desktop_path:
-                desktop_path = _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_class)
+                desktop_path = (
+                    _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_class)
+                    or _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_instance)
+                )
 
             if desktop_path and Path(desktop_path).exists():
                 if desktop_path not in apps:

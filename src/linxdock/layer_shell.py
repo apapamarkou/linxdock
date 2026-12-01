@@ -96,7 +96,7 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
     if not size_ptr:
         logger.warning("LayerShellQt: setDesiredSize symbol not found; size hint skipped")
     if not kb_ptr:
-        logger.warning("LayerShellQt: setKeyboardInteractivity symbol not found; keyboard focus not suppressed")
+        logger.warning("LayerShellQt: setKeyboardInteractivity symbol not found; left-click delivery may be unreliable")
 
     get_fn      = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
     set_anchors = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(anchors_ptr)
@@ -120,7 +120,7 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
         set_size(lsw, ctypes.byref(sz))
 
     if set_kb:
-        set_kb(lsw, 0)  # KeyboardInteractivity::None = 0
+        set_kb(lsw, 2)  # KeyboardInteractivity::OnDemand — allows pointer events incl. left-click
 
     logger.info(
         f"LayerShellQt applied: position={position}, anchors={anchors:#x}, "
@@ -128,6 +128,36 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
     )
     global _layer_shell_active
     _layer_shell_active = True
+    return True
+
+
+def set_keyboard_interactivity(qwindow, mode: int) -> bool:
+    """Change keyboard interactivity on an existing layer-shell surface.
+
+    mode: 0=None, 1=Exclusive, 2=OnDemand
+    Call with mode=0 after processing a click so the dock releases keyboard focus,
+    allowing the target window to receive it cleanly.
+    """
+    lib = _get_lib()
+    if lib is None:
+        return False
+    try:
+        from PyQt6 import sip
+        win_ptr = sip.unwrapinstance(qwindow)
+    except Exception:
+        return False
+
+    get_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
+    kb_ptr  = _resolve(lib, b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE")
+    if not get_ptr or not kb_ptr:
+        return False
+
+    get_fn = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
+    set_kb = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr)
+    lsw = get_fn(win_ptr)
+    if not lsw:
+        return False
+    set_kb(lsw, mode)
     return True
 
 

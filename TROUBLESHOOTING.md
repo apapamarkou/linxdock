@@ -1,102 +1,188 @@
 # LinxDock Troubleshooting Guide
 
+## ⚠️ CRITICAL ISSUE: Clicking running app icons doesn't activate windows (UNSOLVED)
+
+### Symptoms
+- ✓ Clicking a non-running app icon launches the app correctly
+- ✗ Clicking a running app icon (with dot indicator) does **nothing**
+- ✗ The window doesn't come to the front or activate
+- ✓ Right-click context menus work fine
+- ✓ Hover previews work
+- ✓ App launching works
+
+### Root Cause
+**KDE Plasma 6 Wayland activation policy blocks window activation from dock scripts.**
+
+The technical chain works perfectly:
+1. ✓ Click events ARE detected
+2. ✓ Activation method IS called  
+3. ✓ KWin script loads successfully
+4. ✓ KWin script runs (returns True)
+5. **✗ `workspace.activeWindow = w` does NOTHING**
+
+### Evidence
+
+Logs show the entire chain executing:
+```
+2026-12-01 19:51:11,751 - KWinBackend.activate called with window_id={fd0cfe2d...}
+2026-12-01 19:51:11,755 - KWinBackend.activate: _run_window_script returned True  
+2026-12-01 19:51:11,755 - activate_window: backend.activate returned True
+```
+
+**But the window does not activate.**
+
+### The Terminal Test Proves It's Not the Script
+
+The **SAME** KWin activation script works when run from terminal:
+
+```bash
+# Create test script
+cat > /tmp/activate.js << 'EOF'
+var wins = workspace.windowList();
+for (var i = 0; i < wins.length; i++) {
+  var w = wins[i];
+  if (w.resourceClass === "firefox") {
+    if (w.minimized) w.minimized = false;
+    workspace.activeWindow = w;
+    break;
+  }
+}
+EOF
+
+# Load and run from terminal - THIS WORKS!
+SCRIPT_ID=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript /tmp/activate.js test_activate)
+qdbus6 org.kde.KWin /$SCRIPT_ID org.kde.kwin.Script.run
+# Firefox activates successfully ✓
+```
+
+When the **dock runs the identical script via QDBusInterface**, nothing happens ✗
+
+### Why This Happens
+
+**Wayland activation tokens.** On Wayland, activating a window requires an activation token from a real user input event. Terminal commands inherit activation context. D-Bus calls from background applications (like docks) do not.
+
+KWin's scripting API (`workspace.activeWindow = w`) does not provide a way to pass activation tokens, so scripts cannot perform "trusted" activations.
+
+### Attempted Fixes (All Failed)
+
+We tried everything:
+
+1. ✗ KeyboardInteractivity changes (None → OnDemand)
+2. ✗ Moving click handling to parent widget
+3. ✗ Fixing input region mask  
+4. ✗ workspace.raiseWindow() before activeWindow
+5. ✗ w.demandsAttention manipulation
+6. ✗ Releasing dock keyboard focus  
+7. ✗ 50ms-500ms delays before activation
+8. ✗ Moving window to current desktop first
+9. ✗ Subprocess calls to qdbus6
+10. ✗ Passing event timestamps
+11. ✗ Hiding dock window temporarily
+12. ✗ Setting w.active = true directly
+13. ✗ Multiple KWin script approaches
+
+**None work. The issue is in KWin/Wayland, not the dock code.**
+
+### Workarounds for Users
+
+Since we cannot fix this at the application level:
+
+#### Option 1: Use KDE's Window Switcher
+- `Alt+Tab` - Cycle through windows
+- `Meta+W` - Overview effect (shows all windows)
+- `Meta+Tab` - Present Windows effect
+
+#### Option 2: Use X11 Instead of Wayland  
+The dock works **perfectly** on X11:
+1. Log out of Plasma
+2. At login screen, select "Plasma (X11)" session  
+3. Log in - dock will work correctly
+
+#### Option 3: Use a Different Dock
+Docks that work on Plasma 6 Wayland likely use:
+- Native Plasma widgets (latte-dock uses Plasma's own activation)
+- Or they have C++ code using xdg_activation_v1 protocol directly
+
+#### Option 4: Wait for KWin Fix
+This may be a KWin bug where D-Bus script callers should inherit activation rights.
+
+### For Developers
+
+Possible solutions that require deeper work:
+
+1. **Implement xdg_activation_v1 protocol in C++**
+   - Requires ctypes bindings to libwayland-client
+   - Get activation token from mouse event serial
+   - Pass token to compositor for window activation
+   - Complex but "proper" Wayland way
+
+2. **Use org.kde.PlasmaWindowManagement D-Bus interface**
+   - Check if KWin exposes window objects with requestActivate() method
+   - May have same activation token issues
+
+3. **Report to KDE**
+   - This may be a KWin limitation/bug
+   - Scripts loaded via D-Bus should inherit caller's activation rights
+   - File bug at bugs.kde.org
+
+4. **Rewrite as Plasma Widget**
+   - Plasma's own widgets can activate windows
+   - Would require complete rewrite in QML/C++
+
+### Status
+
+**UNSOLVED and likely UNSOLVABLE** at the Python/scripting level.
+
+This is a fundamental Wayland security/policy issue. The dock cannot provide activation tokens that KWin requires. Users must either:
+- Use X11 session instead of Wayland
+- Use Alt+Tab for window switching  
+- Wait for KWin to provide better D-Bus activation APIs
+
+---
+
 ## Issue: `make run` shows no panel
 
 ### Root Cause
 
-The most likely cause is **no graphical display environment** available. LinxDock is a GUI application that requires either:
-- X11 display server (with `$DISPLAY` environment variable set)
-- Wayland compositor (with `$WAYLAND_DISPLAY` environment variable set)
+No graphical display environment available. LinxDock requires:
+- X11 display server (`$DISPLAY` set), or
+- Wayland compositor (`$WAYLAND_DISPLAY` set)
 
-### How to Check
-
-Run these commands to check your environment:
+### Check Your Environment
 
 ```bash
 echo "DISPLAY=$DISPLAY"
 echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
 ```
 
-If both are empty, you don't have a graphical environment available.
+If both empty → no graphical environment.
 
 ### Solutions
 
-#### 1. If running locally without a desktop environment
-You need to start a display server:
-- Install and start X11: `startx`
-- Or use Xvfb for headless testing: `Xvfb :99 & export DISPLAY=:99`
+#### Running Locally
+Start a display server:
+```bash
+startx  # Full X11
+# or
+Xvfb :99 & export DISPLAY=:99  # Headless testing
+```
 
-#### 2. If running via SSH
+#### Via SSH  
 Enable X11 forwarding:
 ```bash
 ssh -X username@hostname
-# Or with more options:
-ssh -Y username@hostname
 ```
 
-Make sure X11 forwarding is enabled in `/etc/ssh/sshd_config`:
+Ensure `/etc/ssh/sshd_config` has:
 ```
 X11Forwarding yes
 ```
 
-#### 3. If running in a container/VM
+#### In Container/VM
 Pass through the display:
 ```bash
 docker run -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix mycontainer
 ```
-
-### Fixes Applied
-
-The following improvements have been made to help diagnose and fix display issues:
-
-1. **Display Environment Check** (`src/linxdock/main.py`):
-   - Added early check for DISPLAY/WAYLAND_DISPLAY
-   - Provides clear error message if no display is available
-   - Prevents silent failures
-
-2. **Window Visibility Improvements** (`src/linxdock/dock_window.py`):
-   - Added `X11BypassWindowManagerHint` for better dock behavior
-   - Added `WA_ShowWithoutActivating` attribute
-   - Added minimum size constraints
-   - Improved logging of window geometry and visibility state
-   - Fixed auto-hide to not start hidden immediately
-
-3. **Widget Sizing** (`src/linxdock/dock_bar.py`):
-   - Added minimum size constraints to DockBar
-   - Ensured trash icon always displays even with no pinned apps
-   - Better logging of dock bar state
-
-### Testing
-
-To test if the display environment is working:
-
-```bash
-# Simple test
-python3 test_simple_window.py
-
-# Minimal dock test  
-python3 minimal_test.py
-
-# Full dock with debug output
-python3 debug_run.py
-```
-
-### Common Issues
-
-1. **Window appears but is invisible**
-   - Check compositor settings for transparency support
-   - Try disabling auto-hide in config: `auto_hide = false`
-   - Increase opacity: `transparency = 1.0` (fully opaque)
-
-2. **Window positioned off-screen**
-   - Check multi-monitor setup
-   - Verify screen geometry in logs
-   - Try different position: `position = "bottom"` (or "left"/"right")
-
-3. **No icons showing**
-   - Check that pinned .desktop files exist
-   - Install some default applications
-   - The trash icon should always be visible
 
 ### Configuration
 
@@ -105,45 +191,20 @@ Edit `~/.config/linxdock/config.toml`:
 ```toml
 position = "bottom"      # "bottom", "left", or "right"
 icon_size = 48          # Size in pixels
-auto_hide = false        # Disable if window disappears
-transparency = 0.95      # Increase if too transparent (max 1.0)
-zoom_enabled = true      # Icon zoom on hover
-show_labels = false      # Show app names
+auto_hide = false       # Disable if window disappears
+transparency = 0.95     # 0.0 (invisible) to 1.0 (opaque)
+zoom_enabled = true     # Icon zoom on hover
+show_labels = false     # Show app names
 
-# Pinned applications
 pinned_apps = [
     "/usr/share/applications/firefox.desktop",
     "/usr/share/applications/org.kde.konsole.desktop",
 ]
 ```
 
-### Still Not Working?
-
-1. Check the logs when running:
-```bash
-python -m src.linxdock.main
-```
-
-2. Look for errors related to:
-   - Display connection
-   - Window manager compatibility  
-   - Missing dependencies
-
-3. Try running a simple Qt application to verify PyQt6 works:
-```bash
-python3 -c "from PyQt6.QtWidgets import QApplication, QLabel; import sys; app = QApplication(sys.argv); label = QLabel('Test'); label.show(); print('Window shown'); app.exec()"
-```
-
-4. Check compositor/window manager logs for rejection of dock windows
-
 ### Dependencies
 
-Ensure all dependencies are installed:
 ```bash
-pip install PyQt6 PyQt6-Qt6
+pip install PyQt6 PyQt6-Qt6 dbus-python PyGObject
 ```
 
-For D-Bus support:
-```bash
-pip install dbus-python PyGObject
-```

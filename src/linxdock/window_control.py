@@ -41,16 +41,35 @@ def _x11_window(window_id):
     return display, window
 
 
-def activate_window(window_id) -> bool:
+def activate_window(window_id, timestamp=None) -> bool:
     """Raise and focus window_id (int for X11, str for KWin internalId).
+
+    Args:
+        window_id: Window identifier (int for X11, UUID string for KWin)
+        timestamp: Optional event timestamp for activation token (milliseconds)
 
     Returns True on success.
     """
+    logger.info(f"activate_window called with window_id={window_id}, timestamp={timestamp}, backend={window_backend is not None}")
+    
     if window_backend is not None:
         try:
-            return bool(window_backend.activate(window_id))
+            logger.info(f"activate_window: calling backend.activate({window_id}, {timestamp})")
+            result = bool(window_backend.activate(window_id, timestamp=timestamp))
+            logger.info(f"activate_window: backend.activate returned {result}")
+            return result
+        except TypeError:
+            # Backend doesn't support timestamp parameter (old code)
+            logger.info(f"activate_window: backend doesn't support timestamp, trying without it")
+            try:
+                result = bool(window_backend.activate(window_id))
+                logger.info(f"activate_window: backend.activate (no timestamp) returned {result}")
+                return result
+            except Exception as e:
+                logger.error(f"window_backend.activate failed: {e}", exc_info=True)
+                return False
         except Exception as e:
-            logger.error(f"window_backend.activate failed: {e}")
+            logger.error(f"window_backend.activate failed: {e}", exc_info=True)
             return False
 
     # X11 path
@@ -63,16 +82,18 @@ def activate_window(window_id) -> bool:
         root = display.screen().root
 
         _NET_ACTIVE_WINDOW = display.intern_atom("_NET_ACTIVE_WINDOW")
+        # Use timestamp if provided, otherwise CurrentTime
+        ts = int(timestamp) if timestamp else Xlib.X.CurrentTime
         event = Xlib.protocol.event.ClientMessage(
             window=window,
             client_type=_NET_ACTIVE_WINDOW,
-            data=(32, [2, Xlib.X.CurrentTime, 0, 0, 0]),
+            data=(32, [2, ts, 0, 0, 0]),
         )
         mask = Xlib.X.SubstructureRedirectMask | Xlib.X.SubstructureNotifyMask
         root.send_event(event, event_mask=mask)
         display.flush()
         display.close()
-        logger.debug(f"activate_window X11: {window_id}")
+        logger.debug(f"activate_window X11: {window_id} (timestamp={ts})")
         return True
     except Exception as e:
         logger.error(f"activate_window X11 failed for {window_id}: {e}")

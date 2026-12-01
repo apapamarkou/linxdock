@@ -8,7 +8,11 @@ from PyQt6.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
 
-# Module-level singleton — only one popup at a time.
+# Module-level singleton — only one non-preview popup at a time.
+# Preview popups are managed by their owning AppIcon and are excluded from
+# this singleton so that opening a menu or chooser does not evict a preview
+# that belongs to a different icon (which would fire a spurious leave/enter
+# cycle and reset the zoom animation).
 _current_popup: "OverlayPopup | None" = None
 
 
@@ -31,7 +35,12 @@ class OverlayPopup(QWidget):
     def __init__(self, content: QWidget, anchor_global: QPoint, screen, placement: str,
                  is_preview: bool = False, dock_window=None):
         global _current_popup
-        _close_current()
+        # Only evict the existing popup when this is a non-preview (menu/chooser).
+        # Preview popups are display-only overlays owned by their AppIcon; closing
+        # another icon's preview here would trigger a spurious leave/enter cycle
+        # that resets the zoom animation.
+        if not is_preview:
+            _close_current()
 
         super().__init__(None, Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -47,8 +56,17 @@ class OverlayPopup(QWidget):
         self.setFixedSize(screen_size)
 
         # Position content relative to anchor (anchor is already in screen coords)
+        # ensurePolished() forces the style + layout computation so that
+        # adjustSize() returns a correct non-zero size before the widget is shown.
+        content.ensurePolished()
         content.adjustSize()
         cw, ch = content.width(), content.height()
+        # Fallback: if adjustSize() returned 0 (layout not yet computed), use sizeHint
+        if cw == 0 or ch == 0:
+            hint = content.sizeHint()
+            cw, ch = hint.width(), hint.height()
+            content.resize(cw, ch)
+            logger.warning("OverlayPopup: adjustSize() returned 0x0, using sizeHint %dx%d", cw, ch)
         ax = anchor_global.x()
         ay = anchor_global.y()
 
@@ -78,6 +96,10 @@ class OverlayPopup(QWidget):
         )
 
         if is_preview:
+            # Let all mouse events fall through to the dock beneath the preview so
+            # the dock does not receive synthetic leave/enter events when the popup
+            # appears.  The mask still limits painting to the content rectangle.
+            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             self.setMask(QRegion(QRect(x, y, cw, ch)))
 
         # Apply layer-shell overlay
@@ -90,7 +112,8 @@ class OverlayPopup(QWidget):
                 Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
             )
 
-        _current_popup = self
+        if not is_preview:
+            _current_popup = self
         self.show()
         logger.info("overlay popup: shown via %s", "overlay" if ok else "native fallback")
 
@@ -112,7 +135,9 @@ class OverlayPopup(QWidget):
             super().keyPressEvent(event)
 
     def changeEvent(self, event):
-        if event.type() == QEvent.Type.WindowDeactivate:
+        # Preview popups are display-only overlays — don't dismiss them on focus loss.
+        # Non-preview popups (menus, choosers) should close when they lose focus.
+        if event.type() == QEvent.Type.WindowDeactivate and not self._is_preview:
             self.close()
         super().changeEvent(event)
 

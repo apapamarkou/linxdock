@@ -36,11 +36,20 @@ class AppIcon(QWidget):
         self._bounce_offset = 0.0
 
         # Window preview state
-        self.preview_widget = None
+        self._preview_visible = False
         from PyQt6.QtCore import QTimer
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.show_preview)
+
+        # Grace-period after showing a preview — suppresses spurious leave events
+        # caused by the Wayland compositor repositioning the dock surface when the
+        # overlay window appears.
+        self._preview_grace_timer = QTimer(self)
+        self._preview_grace_timer.setSingleShot(True)
+        self._preview_grace_timer.setInterval(600)
+        self._in_preview_grace = False
+        self._preview_grace_timer.timeout.connect(self._end_preview_grace)
 
         # Badge and progress state
         self.badge_count = app.badge_count
@@ -79,7 +88,10 @@ class AppIcon(QWidget):
         """Load pixmap; widget is a transparent hit-test area."""
         icon = get_icon(self.app_entry.icon_name, self.config.icon_size)
         self._pixmap = icon.pixmap(QSize(self.config.icon_size, self.config.icon_size))
-        self.setToolTip(self.app_entry.name)
+        # Do NOT call setToolTip here — Qt's built-in tooltip fires mid-widget and
+        # doesn't respect our synthetic-leave suppression, causing it to appear in
+        # the wrong position and get stuck on screen after the cursor leaves.
+        # App names are shown in the window-preview overlay instead.
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setMouseTracking(True)
@@ -162,18 +174,25 @@ class AppIcon(QWidget):
         - multiple windows → cycle to the next one
         - otherwise → activate the first window
         """
+        logger.info(f"activate_or_minimize called for {self.app_entry.name}")
         from . import window_control
 
         wids = list(self.app_entry.window_ids)
         if not wids:
+            logger.warning(f"activate_or_minimize: no window IDs for {self.app_entry.name}")
             return
 
+        logger.info(f"activate_or_minimize: {self.app_entry.name} has {len(wids)} windows: {wids}")
+        
         active = window_control.get_active_window_id()
+        logger.info(f"activate_or_minimize: active window is {active}")
+        
         if (
             self.config.click_to_minimize
             and active is not None
             and str(active) in [str(w) for w in wids]
         ):
+            logger.info(f"activate_or_minimize: minimizing active window {active}")
             window_control.minimize_window(active)
             return
 
@@ -183,8 +202,11 @@ class AppIcon(QWidget):
             try:
                 idx = ids.index(str(active))
                 target = wids[(idx + 1) % len(wids)]
+                logger.info(f"activate_or_minimize: cycling to next window {target}")
             except ValueError:
                 pass
+        
+        logger.info(f"activate_or_minimize: calling activate_window({target})")
         window_control.activate_window(target)
 
     def close_all_windows(self):
@@ -199,50 +221,51 @@ class AppIcon(QWidget):
     # ------------------------------------------------------------------ #
 
     def show_preview(self):
-        """Show window preview tooltip."""
+        """Mark preview as active — DockBar will paint the label on its next update."""
         if not self.app_entry.is_running or not self.app_entry.window_ids:
             return
 
-        from .layer_shell import layer_shell_active
-        from .window_preview import WindowPreview
+        self._preview_visible = True
 
-        window_id = self.app_entry.window_ids[0]
-        preview = WindowPreview(window_id, self.app_entry.name, self.config)
+        dock = self._dock_bar()
+        if dock is not None:
+            dock.update()
 
-        if layer_shell_active():
-            from .overlay_popup import OverlayPopup
-            dock_window = self.window()
-            anchor = dock_window.local_to_screen(self.mapTo(dock_window, self.rect().center()))
-            screen = self.screen()
-            self.preview_widget = OverlayPopup(
-                preview, anchor, screen, placement="above", is_preview=True,
-                dock_window=dock_window
-            )
-            logger.info("overlay popup: window preview")
-        else:
-            self.preview_widget = preview
-            icon_global_pos = self.mapToGlobal(self.rect().center())
-            preview_x = icon_global_pos.x() - preview.width() // 2
-            preview_y = icon_global_pos.y() - preview.height() - 20
-            preview.move(preview_x, preview_y)
-            preview.show()
-            logger.info("native popup: window preview")
-
-        logger.debug(f"Showing preview for {self.app_entry.name}")
+        # Arm grace period — suppress leave events for the next 600ms while the
+        # Wayland compositor settles.
+        self._in_preview_grace = True
+        self._preview_grace_timer.start()
 
     def hide_preview(self):
-        """Hide window preview."""
-        if self.preview_widget:
-            self.preview_widget.hide()
-            self.preview_widget.deleteLater()
-            self.preview_widget = None
+        """Hide the preview label."""
+        if self._preview_visible:
+            self._preview_visible = False
+            dock = self._dock_bar()
+            if dock is not None:
+                dock.update()
+
+    def _end_preview_grace(self):
+        self._in_preview_grace = False
+        logger.info("preview grace period ended for %s", self.app_entry.name)
+        # If the cursor left while the grace period was running the leave was
+        # suppressed.  Now that grace has expired, check whether the cursor is
+        # still over this icon and hide the preview if it isn't.
+        from PyQt6.QtGui import QCursor
+        from PyQt6.QtCore import QRect, QPoint
+        global_cursor = QCursor.pos()
+        icon_global_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
+        if not icon_global_rect.contains(global_cursor):
+            logger.info("preview grace ended and cursor is gone — hiding preview for %s",
+                        self.app_entry.name)
+            self.preview_timer.stop()
+            self.hide_preview()
 
     # ------------------------------------------------------------------ #
     #  Mouse handling
     # ------------------------------------------------------------------ #
 
     def mousePressEvent(self, event):
-        """Handle mouse press for drag start."""
+        """Record press position for drag initiation (handled in mouseMoveEvent)."""
         if event.button() == Qt.MouseButton.LeftButton:
             self.drag_start_pos = event.pos()
         super().mousePressEvent(event)
@@ -281,24 +304,8 @@ class AppIcon(QWidget):
         drag.exec(Qt.DropAction.MoveAction)
 
     def mouseReleaseEvent(self, event):
-        """Handle mouse clicks."""
-        if event.button() == Qt.MouseButton.RightButton:
-            # Optional raise-on-right-click behaviour
-            if (self.config.right_click_raises and self.app_entry.is_running
-                    and self.app_entry.window_ids):
-                from . import window_control
-                window_control.activate_window(self.app_entry.window_ids[0])
-            from .context_menu import create_icon_context_menu
-            menu = create_icon_context_menu(self, self)
-            if menu is not None:  # None on Wayland (overlay shown directly)
-                menu.exec(event.globalPosition().toPoint())
-        elif event.button() == Qt.MouseButton.LeftButton:
-            if self.app_entry.is_running and self.app_entry.window_ids:
-                self.activate_or_minimize()
-            else:
-                self.launch_app()
-        else:
-            super().mouseReleaseEvent(event)
+        """Fallback handler — primary click handling is done in DockBar.mouseReleaseEvent."""
+        super().mouseReleaseEvent(event)
 
     def enterEvent(self, event):
         """Handle mouse enter for zoom and preview."""
@@ -307,24 +314,54 @@ class AppIcon(QWidget):
         if self.parent() and hasattr(self.parent(), "handle_icon_hover"):
             self.parent().handle_icon_hover(self)
 
-        # Start preview timer if app is running
+        # Start preview timer if app is running and no preview is already visible
         if self.app_entry.is_running and self.app_entry.window_ids:
-            self.preview_timer.start(500)  # 500ms delay
+            if not self._preview_visible and not self.preview_timer.isActive():
+                logger.info("enterEvent: starting preview_timer for %s", self.app_entry.name)
+                self.preview_timer.start(500)  # 500ms delay
+            else:
+                logger.info("enterEvent: skipping timer start for %s (visible=%s, timer_active=%s)",
+                            self.app_entry.name, self._preview_visible, self.preview_timer.isActive())
 
     def leaveEvent(self, event):
         """Handle mouse leave to reset zoom and hide preview."""
         super().leaveEvent(event)
-        if self.parent() and hasattr(self.parent(), "handle_icon_leave"):
-            self.parent().handle_icon_leave(self)
 
-        # Cancel preview timer
+        # Suppress leave events that arrive within the grace period after showing
+        # a preview — the Wayland compositor shifts the dock surface when the
+        # overlay window appears, which causes a spurious genuine-looking leave.
+        if self._in_preview_grace:
+            logger.info("leaveEvent: inside grace period, suppressing for %s", self.app_entry.name)
+            return
+
+        # If the cursor is still physically over this icon the leave was synthetic —
+        # most likely caused by our own OverlayPopup appearing on top.  In that case
+        # we must NOT cancel the timer or destroy the preview, otherwise we enter a
+        # 500ms reset loop where: popup opens → leave fires → popup destroyed →
+        # enter fires → popup opens → …
+        from PyQt6.QtGui import QCursor
+        from PyQt6.QtCore import QRect, QPoint
+        global_cursor = QCursor.pos()
+        icon_global_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
+        if icon_global_rect.contains(global_cursor):
+            logger.info("leaveEvent: cursor still over icon, treating as synthetic leave — ignoring")
+            return  # cursor is still over us; ignore this synthetic leave
+
+        logger.info("leaveEvent: genuine leave for %s", self.app_entry.name)
+        # Do NOT call handle_icon_leave here — DockBar.mouseMoveEvent and
+        # DockBar.leaveEvent already manage zoom tracking and reset.  Calling
+        # handle_icon_leave causes a spurious _reset_zoom → _apply_zoom one-frame
+        # flicker each time the cursor crosses from one icon to the next.
+
+        # Cancel any running grace timer — the leave is real, so the grace
+        # period is no longer needed and must not fire after we hide the preview.
+        if self._preview_grace_timer.isActive():
+            self._preview_grace_timer.stop()
+        self._in_preview_grace = False
+
+        # Cancel preview timer and hide preview
         self.preview_timer.stop()
-
-        # Hide preview if visible
-        if self.preview_widget:
-            self.preview_widget.hide()
-            self.preview_widget.deleteLater()
-            self.preview_widget = None
+        self.hide_preview()
 
     def paintEvent(self, event):
         """No-op: DockBar paints us directly."""

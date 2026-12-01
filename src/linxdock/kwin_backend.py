@@ -5,7 +5,7 @@ import logging
 import os
 import tempfile
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import (
     QDBusConnection,
     QDBusInterface,
@@ -64,8 +64,21 @@ _ACTIVATE_TMPL = """\
   for (var i = 0; i < wins.length; i++) {{
     var w = wins[i];
     if (String(w.internalId) === {id}) {{
+      // Unminimize first
       if (w.minimized) w.minimized = false;
+
+      // Bring it to the current desktop if it lives elsewhere. Guarded: a
+      // throw here must never prevent the activation below.
+      try {{
+        if (!w.onAllDesktops && w.desktops.length > 0 &&
+            w.desktops.indexOf(workspace.currentDesktop) === -1) {{
+          w.desktops = [workspace.currentDesktop];
+        }}
+      }} catch(e) {{}}
+
+      // Plasma 6: assigning activeWindow activates AND raises.
       workspace.activeWindow = w;
+
       break;
     }}
   }}
@@ -128,8 +141,19 @@ class KWinBackend(QObject):
         self._dbus_obj = _KWinDBusObject()
         self._dbus_obj.windows_changed.connect(self._on_raw)
         self._monitor_tmp: str | None = None
+        # File of the most recent one-shot control script. KWin reads the
+        # script file ASYNCHRONOUSLY after run(), so it must outlive run().
+        self._oneshot_tmp: str | None = None
         self._registered = False
         self._active_window: str | None = None
+        # True once WE own _SERVICE on the bus. KWin's callDBus delivers to
+        # the *name owner*, so until we own it, window events are lost.
+        self._service_ok = False
+        self._service_retry_timer = QTimer(self)
+        self._service_retry_timer.setInterval(5000)
+        self._service_retry_timer.timeout.connect(self._ensure_service)
+        # Map of KWin internalId -> PlasmaWindow D-Bus path for direct activation
+        self._plasma_windows: dict[str, str] = {}
 
     # ------------------------------------------------------------------ #
     #  Public API
@@ -139,12 +163,46 @@ class KWinBackend(QObject):
         """Register D-Bus object and load the KWin monitor script."""
         try:
             self._register_service()
+        except Exception as e:
+            logger.warning(f"KWinBackend: D-Bus registration failed: {e}")
+        try:
             self._load_monitor()
         except Exception as e:
-            logger.warning(f"KWinBackend.start failed: {e}")
+            logger.warning(f"KWinBackend: monitor load failed: {e}")
+        # Keep trying to own the delivery name — it may be held briefly by
+        # a previous dock instance at startup. Once we own it, re-arm the
+        # monitor so KWin sends us a fresh window snapshot.
+        if not self._service_ok:
+            self._service_retry_timer.start()
+
+    def _ensure_service(self):
+        """Periodic check that we still own the delivery service name.
+
+        `registerService` returns True both when we own the name and when we
+        (re)acquire it, and False while someone else holds it. Retries until
+        we own it, then re-runs the monitor so KWin sends a fresh snapshot.
+        """
+        got = self._bus.registerService(_SERVICE)
+        if not self._service_ok:
+            if got:
+                self._service_ok = True
+                self._service_retry_timer.stop()
+                logger.info(
+                    f"KWinBackend: acquired D-Bus name {_SERVICE}; re-arming monitor"
+                )
+                try:
+                    self._load_monitor()
+                except Exception as e:
+                    logger.warning(f"KWinBackend: monitor re-arm failed: {e}")
+            # else: name still held elsewhere — keep retrying
+        elif not got:
+            # We lost the name to another instance — flag and keep retrying
+            self._service_ok = False
+            logger.warning(f"KWinBackend: lost D-Bus name {_SERVICE}; retrying")
 
     def stop(self):
-        """Unload KWin scripts and unregister D-Bus object."""
+        """Stop retry timer, unload KWin scripts and unregister D-Bus object."""
+        self._service_retry_timer.stop()
         try:
             self._unload_script(_MONITOR_PLUGIN)
         except Exception as e:
@@ -157,15 +215,20 @@ class KWinBackend(QObject):
             self._bus.unregisterObject(_PATH)
             self._bus.unregisterService(_SERVICE)
             self._registered = False
-        if self._monitor_tmp and os.path.exists(self._monitor_tmp):
-            try:
-                os.unlink(self._monitor_tmp)
-            except OSError:
-                pass
+        self._remove_file(self._monitor_tmp)
+        self._remove_file(self._oneshot_tmp)
 
-    def activate(self, window_id) -> bool:
-        """Raise and un-minimise window_id (KWin internalId string)."""
-        return self._run_window_script(_ACTIVATE_TMPL, window_id)
+    def activate(self, window_id, timestamp=None) -> bool:
+        """Raise and un-minimise window_id (KWin internalId string).
+        
+        Args:
+            window_id: KWin internal window ID (UUID string with braces)
+            timestamp: Optional event timestamp for activation (milliseconds since epoch)
+        """
+        logger.info(f"KWinBackend.activate called with window_id={window_id}, timestamp={timestamp}")
+        result = self._run_window_script(_ACTIVATE_TMPL, window_id, timestamp=timestamp)
+        logger.info(f"KWinBackend.activate: _run_window_script returned {result}")
+        return result
 
     def minimize(self, window_id) -> bool:
         """Minimize window_id (KWin internalId string)."""
@@ -179,25 +242,27 @@ class KWinBackend(QObject):
         """Return the internalId of the active window, or None."""
         return self._active_window
 
-    def _run_window_script(self, template: str, window_id) -> bool:
+    def _run_window_script(self, template: str, window_id, timestamp=None) -> bool:
         """Load, run and unload a one-shot window-control script."""
         try:
             script = template.format(id=json.dumps(str(window_id)))
+            # If we have a timestamp, log it (KWin scripts don't directly use timestamps,
+            # but having it in logs helps debugging)
+            if timestamp:
+                logger.info(f"_run_window_script: activation requested with timestamp {timestamp}ms")
+            
+            # Remove the previous one-shot's file (long since consumed), then
+            # write the new one. DO NOT delete it right after run(): KWin's
+            # Script::run() reads the file on a worker thread, so deleting it
+            # here makes KWin execute an empty script (silent no-op).
+            self._remove_file(self._oneshot_tmp)
             tmp = self._write_tmp(script, suffix="_winctl.js")
-            # Unload any previous one-shot first; the freshly loaded script
-            # must stay loaded until KWin has actually executed it.
+            self._oneshot_tmp = tmp
             self._unload_script(_ACTIVATE_PLUGIN)
             script_id = self._load_script(tmp, _ACTIVATE_PLUGIN)
             if script_id < 0:
                 return False
-            self._run_script(script_id)
-            # Clean up the temp file only; the script itself is unloaded on
-            # the next invocation (unloading immediately can race the run()).
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            return True
+            return self._run_script_by_id(script_id)
         except Exception as e:
             logger.error(f"KWinBackend window control for {window_id}: {e}")
             return False
@@ -211,10 +276,18 @@ class KWinBackend(QObject):
         if not self._bus.isConnected():
             raise RuntimeError("Session bus not connected")
 
-        # Register our object — if the service name is already owned (by dbus_service.py)
-        # we just register the new path; otherwise request the name.
-        if not self._bus.registerService(_SERVICE):
-            logger.debug(f"Service {_SERVICE!r} already registered (shared with dbus_service)")
+        # KWin scripts deliver window events via callDBus to this well-known
+        # name, so we MUST own it. If a stale dock instance still holds it,
+        # registration fails — the retry timer in _ensure_service will keep
+        # trying until we own it, then re-arm the monitor.
+        got_name = self._bus.registerService(_SERVICE)
+        if got_name:
+            self._service_ok = True
+        else:
+            logger.warning(
+                f"KWinBackend: could not yet own D-Bus name {_SERVICE} "
+                f"(held by another instance?); retrying every 5s"
+            )
 
         ok = self._bus.registerObject(
             _PATH,
@@ -249,7 +322,21 @@ class KWinBackend(QObject):
         return script_id
 
     def _run_script(self, script_id: int):
-        """Call run() on /Scripting/Script<id> or /<id> (probe both)."""
+        """Start all loaded scripts via /Scripting start (Plasma 6 reliable path).
+
+        The older Script<n>/run() path works inconsistently for dynamically
+        loaded scripts; /Scripting start runs every loaded script and is the
+        documented reload mechanism.
+        """
+        iface = self._scripting_iface()
+        reply = iface.call("start")
+        if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+            logger.warning(f"/Scripting start failed: {reply.errorMessage()}")
+        else:
+            logger.debug(f"/Scripting start ok (script_id={script_id})")
+
+    def _run_script_by_id(self, script_id: int) -> bool:
+        """Call run() on /Scripting/Script<id> — used for one-shot control scripts."""
         for path in (f"/Scripting/Script{script_id}", f"/{script_id}"):
             iface = QDBusInterface(
                 _KWIN_SERVICE, path, "org.kde.kwin.Script", self._bus
@@ -257,15 +344,25 @@ class KWinBackend(QObject):
             reply = iface.call("run")
             if reply.type() != QDBusMessage.MessageType.ErrorMessage:
                 logger.debug(f"run() succeeded on path {path}")
-                return
+                return True
             logger.debug(f"run() on {path}: {reply.errorMessage()}")
-        logger.warning(f"run() failed on both script paths for id={script_id}")
+        logger.warning(f"run() failed on both paths for id={script_id}; trying /Scripting start")
+        self._run_script(script_id)
+        return False
 
     def _unload_script(self, plugin: str):
         iface = self._scripting_iface()
         reply = iface.call("unloadScript", plugin)
         if reply.type() == QDBusMessage.MessageType.ErrorMessage:
             logger.debug(f"unloadScript({plugin}): {reply.errorMessage()}")
+
+    @staticmethod
+    def _remove_file(path):
+        if path and os.path.exists(path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
     def _write_tmp(self, content: str, suffix: str = ".js") -> str:
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir())
@@ -275,6 +372,7 @@ class KWinBackend(QObject):
         return path
 
     def _load_monitor(self):
+        self._remove_file(self._monitor_tmp)  # re-arm is called several times
         self._monitor_tmp = self._write_tmp(_MONITOR_SCRIPT, suffix="_monitor.js")
         # Unload stale instance first (ignore errors)
         self._unload_script(_MONITOR_PLUGIN)
@@ -301,11 +399,18 @@ class KWinBackend(QObject):
                     w.get("cls", ""),
                     w.get("name", ""),
                 )
-                if not desktop_path:
-                    continue
-                apps.setdefault(desktop_path, []).append(str(w["id"]))
+                wid = str(w["id"])
+                if desktop_path:
+                    apps.setdefault(desktop_path, []).append(wid)
+                else:
+                    logger.debug(
+                        f"KWinBackend: unmatched window "
+                        f"desktop={w.get('desktop')!r} "
+                        f"cls={w.get('cls')!r} "
+                        f"name={w.get('name')!r}"
+                    )
                 if w.get("active"):
-                    active = str(w["id"])
+                    active = wid
             self._active_window = active
             self.windows_changed.emit(apps)
             logger.info(

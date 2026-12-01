@@ -279,8 +279,25 @@ class DockBar(QWidget):
         self._apply_zoom(QCursor.pos().x())
 
     def handle_icon_leave(self, icon):
-        """An icon widget was left — the cursor may still be inside the panel."""
-        self.handle_icon_hover(icon)
+        """An icon widget was left — reset zoom only if cursor also left the panel.
+
+        When the cursor moves directly from one icon to another the DockBar
+        receives a leave from the first icon before the enter of the second one.
+        Calling _apply_zoom at that in-between position causes a one-frame zoom
+        glitch/reset.  Instead we re-apply zoom only when the cursor is still
+        inside the panel (so zoom tracks smoothly), and reset only when it has
+        truly exited.
+        """
+        gp = QCursor.pos()
+        lp = self.mapFromGlobal(gp)
+        panel_w, _ = self._compute_layout(self._scales)
+        pl = self._panel_left(panel_w)
+        py = self.panel_y_offset
+        in_panel = (pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h)
+        if in_panel:
+            self._apply_zoom(gp.x())
+        else:
+            self._reset_zoom()
 
     def mouseMoveEvent(self, event):
         gx = self.mapToGlobal(event.pos()).x()
@@ -299,12 +316,80 @@ class DockBar(QWidget):
             self._reset_zoom()
         super().leaveEvent(event)
 
+    def mousePressEvent(self, event):
+        # Record press position for drag threshold (AppIcon reorder)
+        self._press_pos = event.pos()
+        self._press_icon = self._icon_at(event.pos().x(), event.pos().y())
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.RightButton:
-            menu = create_dock_context_menu(self, self)
-            menu.exec(event.globalPosition().toPoint())
+        logger.debug(f"mouseReleaseEvent: button={event.button()} pos={event.pos()}")
+        icon = self._icon_at(event.pos().x(), event.pos().y())
+        logger.debug(f"mouseReleaseEvent: icon={icon}")
+
+        if event.button() == Qt.MouseButton.LeftButton:
+            logger.info(f"LEFT CLICK detected, icon={icon.__class__.__name__ if icon else None}")
+            if isinstance(icon, AppIcon):
+                logger.info(f"AppIcon clicked: {icon.app_entry.name}, running={icon.app_entry.is_running}, wids={icon.app_entry.window_ids}")
+                if icon.app_entry.is_running and icon.app_entry.window_ids:
+                    icon.activate_or_minimize()
+                elif not icon.app_entry.is_running and icon.app_entry.exec_cmd:
+                    logger.info(f"Launching {icon.app_entry.name}")
+                    icon.launch_app()
+            elif isinstance(icon, FolderIcon):
+                icon.toggle_popup()
+            elif isinstance(icon, TrashIcon):
+                icon.open_trash()
+
+        elif event.button() == Qt.MouseButton.RightButton:
+            if isinstance(icon, AppIcon):
+                if (self.config.right_click_raises and icon.app_entry.is_running
+                        and icon.app_entry.window_ids):
+                    from . import window_control
+                    window_control.activate_window(icon.app_entry.window_ids[0])
+                from .context_menu import create_icon_context_menu
+                menu = create_icon_context_menu(icon, icon)
+                if menu is not None:
+                    menu.exec(event.globalPosition().toPoint())
+            elif isinstance(icon, FolderIcon):
+                icon.mouseReleaseEvent(event)
+            else:
+                menu = create_dock_context_menu(self, self)
+                if menu is not None:
+                    menu.exec(event.globalPosition().toPoint())
         else:
             super().mouseReleaseEvent(event)
+
+    def _icon_at(self, x: int, y: int | None = None):
+        """Return the icon slot under widget coordinate (x, y).
+
+        When y is given, also checks the trash icon geometry.
+        Returns an AppIcon, FolderIcon, TrashIcon, or None.
+        """
+        # Check trash first (it has its own placed geometry)
+        if y is not None and self.trash_icon:
+            if self.trash_icon.geometry().contains(x, y):
+                return self.trash_icon
+
+        slots = self._icon_slots()
+        if not slots:
+            return None
+        panel_w, centers = self._compute_layout(self._scales)
+        pl = self._panel_left(panel_w)
+        if x < pl or x > pl + panel_w:
+            return None
+        base = self._base
+        best_icon = None
+        best_dist = float("inf")
+        for i, icon in enumerate(slots):
+            if isinstance(icon, SeparatorIcon):
+                continue
+            cx = pl + centers[i]
+            dist = abs(x - cx)
+            if dist < best_dist and dist <= base // 2 + 8:
+                best_dist = dist
+                best_icon = icon
+        return best_icon
 
     # ------------------------------------------------------------------ #
     #  Paint
@@ -434,6 +519,45 @@ class DockBar(QWidget):
                     ix = (app_centers[idx - 1] + base // 2 +
                           app_centers[idx] - base // 2) // 2
                 painter.drawLine(ix, py + 4, ix, py + self.panel_h - 4)
+
+        # ---- Hover name label (drawn on the DockBar surface above each icon) ----
+        # Drawn last so it appears on top of everything else.
+        for i, icon in enumerate(slots):
+            if not hasattr(icon, "_preview_visible") or not icon._preview_visible:
+                continue
+            if not hasattr(icon, "app_entry"):
+                continue
+
+            cx = pl + centers[i]
+
+            name = icon.app_entry.name
+            f = painter.font()
+            f.setPixelSize(12)
+            f.setBold(False)
+            painter.setFont(f)
+            fm = painter.fontMetrics()
+            text_w = fm.horizontalAdvance(name)
+            text_h = fm.height()
+
+            pad_x, pad_y = 10, 6
+            lbl_w = text_w + pad_x * 2
+            lbl_h = text_h + pad_y * 2
+
+            lbl_x = cx - lbl_w // 2
+            lbl_y = py - lbl_h - 8   # 8px gap above the panel background
+
+            # Clamp horizontally inside widget
+            lbl_x = max(4, min(lbl_x, self.width() - lbl_w - 4))
+
+            # Background
+            lbl_rect = QRect(lbl_x, lbl_y, lbl_w, lbl_h)
+            painter.setPen(QPen(QColor(255, 255, 255, 50), 1))
+            painter.setBrush(QBrush(QColor(30, 30, 46, 230)))
+            painter.drawRoundedRect(lbl_rect, 6, 6)
+
+            # Text
+            painter.setPen(QColor(255, 255, 255, 230))
+            painter.drawText(lbl_rect, Qt.AlignmentFlag.AlignCenter, name)
 
     # ------------------------------------------------------------------ #
     #  sizeHint
@@ -617,6 +741,10 @@ class DockBar(QWidget):
                 self.update_running_apps(self._last_running)
             finally:
                 self._suppress_bounce = False
+        # Panel width changed — refresh input region so clicks land correctly.
+        dock_window = self.window()
+        if hasattr(dock_window, "update_input_region"):
+            dock_window.update_input_region()
 
     def apply_config(self, config: "DockConfig"):
         """Apply a new configuration (e.g. from Preferences) and rebuild the dock."""
