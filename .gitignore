@@ -22,6 +22,7 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+.directory
 
 # Project specific
 .kilo/
