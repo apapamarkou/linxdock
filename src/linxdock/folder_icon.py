@@ -44,12 +44,16 @@ logger = logging.getLogger(__name__)
 # Slide-up / slide-down animations (used by all folder popup views)
 # ---------------------------------------------------------------------------
 
-_POPUP_SHOW_MS = 380   # ms for the open slide-up
-_POPUP_HIDE_MS = 300   # ms for the close slide-down
+_POPUP_SHOW_MS = 520   # ms for the open slide-up  (slower "rising" feel)
+_POPUP_HIDE_MS = 420   # ms for the close slide-down (slower "swallowed" feel)
+_POPUP_SLIDE_PX = 40   # px the popup travels during open/close
 
 
 def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
-    """Slide *widget* up 24 px and fade in over *duration* ms.
+    """Slide *widget* up _POPUP_SLIDE_PX px and fade in over *duration* ms.
+
+    Uses OutQuart easing so the popup starts quickly and decelerates into its
+    resting position, giving a natural "rising from the dock" feeling.
 
     The widget must already be positioned at its final geometry before this
     is called.  Keeps a reference to the animation group on the widget so it
@@ -64,17 +68,17 @@ def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
     fade.setDuration(duration)
     fade.setStartValue(0.0)
     fade.setEndValue(1.0)
-    fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+    fade.setEasingCurve(QEasingCurve.Type.OutQuart)
 
-    # Position slide (start 24 px lower than final position)
-    start_pos = widget.pos() + QPoint(0, 24)
+    # Position slide (start _POPUP_SLIDE_PX px lower than final position)
+    start_pos = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
     end_pos   = widget.pos()
 
     slide = QPropertyAnimation(widget, b"pos", widget)
     slide.setDuration(duration)
     slide.setStartValue(start_pos)
     slide.setEndValue(end_pos)
-    slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+    slide.setEasingCurve(QEasingCurve.Type.OutQuart)
 
     group = QParallelAnimationGroup(widget)
     group.addAnimation(fade)
@@ -85,7 +89,10 @@ def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
 
 
 def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HIDE_MS):
-    """Slide *widget* down 24 px and fade out over *duration* ms, then call *on_finished*.
+    """Slide *widget* down _POPUP_SLIDE_PX px and fade out over *duration* ms, then call *on_finished*.
+
+    Uses InQuart easing so the popup accelerates as it falls, giving a natural
+    "swallowed by the dock" feeling.
 
     Keeps a reference to the animation group on the widget so it is not
     garbage-collected before it finishes.
@@ -101,16 +108,16 @@ def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HID
     fade.setDuration(duration)
     fade.setStartValue(1.0)
     fade.setEndValue(0.0)
-    fade.setEasingCurve(QEasingCurve.Type.InCubic)
+    fade.setEasingCurve(QEasingCurve.Type.InQuart)
 
-    end_pos   = widget.pos() + QPoint(0, 24)
+    end_pos   = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
     start_pos = widget.pos()
 
     slide = QPropertyAnimation(widget, b"pos", widget)
     slide.setDuration(duration)
     slide.setStartValue(start_pos)
     slide.setEndValue(end_pos)
-    slide.setEasingCurve(QEasingCurve.Type.InCubic)
+    slide.setEasingCurve(QEasingCurve.Type.InQuart)
 
     group = QParallelAnimationGroup(widget)
     group.addAnimation(fade)

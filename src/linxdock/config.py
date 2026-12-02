@@ -121,12 +121,12 @@ def validate_config(config: DockConfig) -> DockConfig:
     config.icon_size = int(_clamp(config.icon_size, 32, 128, 48, "icon_size", errors))
     config.auto_hide_delay_ms = int(_clamp(config.auto_hide_delay_ms, 0, 5000, 300, "auto_hide_delay_ms", errors))
     config.transparency = _clamp(config.transparency, 0.0, 1.0, 0.85, "transparency", errors)
-    config.zoom_factor = _clamp(config.zoom_factor, 1.0, 2.5, 1.5, "zoom_factor", errors)
-    config.zoom_range = int(_clamp(config.zoom_range, 1, 5, 3, "zoom_range", errors))
+    config.zoom_factor = _clamp(config.zoom_factor, 1.25, 1.75, 1.5, "zoom_factor", errors)
+    config.zoom_range = 3
     config.label_font_size = int(_clamp(config.label_font_size, 8, 24, 11, "label_font_size", errors))
 
     ap = config.appearance
-    ap.border_radius = int(_clamp(ap.border_radius, 0, 32, 16, "border_radius", errors))
+    ap.border_radius = int(_clamp(ap.border_radius, 5, 50, 16, "border_radius", errors))
     ap.padding = int(_clamp(ap.padding, 0, 32, 8, "padding", errors))
     ap.icon_spacing = int(_clamp(ap.icon_spacing, 0, 20, 6, "icon_spacing", errors))
     if not _is_hex_color(ap.background_color):

@@ -91,6 +91,11 @@ class DockBar(QWidget):
         # data is available; read in dragLeaveEvent which has no mimeData).
         self._active_reorder_path: str | None = None
 
+        # Cached auto-separator widgets (reused across _icon_slots() calls to
+        # avoid leaking QWidget children on every layout computation).
+        self._sep_pinned_running: SeparatorIcon | None = None
+        self._sep_apps_home: SeparatorIcon | None = None
+
         # Cache for the last known running-app dict (restored after _rebuild)
         self._last_running: dict = {}
 
@@ -134,21 +139,27 @@ class DockBar(QWidget):
         return self.config.icon_size
 
     def _icon_slots(self) -> list:
-        """Return list of all icons with auto-inserted separators between sections."""
+        """Return list of all icons with auto-inserted separators between sections.
+
+        The two auto-separator widgets are cached as instance fields so this
+        method never allocates new QWidgets — avoiding the orphaned-child
+        accumulation that caused increasing click latency.
+        """
         slots = []
-        
+
         # Pinned apps and folders
         pinned_items = [icon for icon in self.pinned_icons if not isinstance(icon, SeparatorIcon)]
         if pinned_items:
             slots.extend(pinned_items)
-        
+
         # Auto-separator between pinned and unpinned if both exist
         if pinned_items and self.running_icons:
-            sep = SeparatorIcon()
-            sep.setParent(self)
-            sep.hide()
-            slots.append(sep)
-        
+            if self._sep_pinned_running is None:
+                self._sep_pinned_running = SeparatorIcon()
+                self._sep_pinned_running.setParent(self)
+                self._sep_pinned_running.hide()
+            slots.append(self._sep_pinned_running)
+
         # Unpinned running apps
         if self.running_icons:
             slots.extend(self.running_icons)
@@ -156,15 +167,16 @@ class DockBar(QWidget):
         # Auto-separator before home-directory folder section
         app_running = pinned_items or self.running_icons
         if app_running and self.home_folder_icons:
-            sep = SeparatorIcon()
-            sep.setParent(self)
-            sep.hide()
-            slots.append(sep)
+            if self._sep_apps_home is None:
+                self._sep_apps_home = SeparatorIcon()
+                self._sep_apps_home.setParent(self)
+                self._sep_apps_home.hide()
+            slots.append(self._sep_apps_home)
 
         # Home-directory folders
         if self.home_folder_icons:
             slots.extend(self.home_folder_icons)
-        
+
         return slots
 
     def _all_icons(self) -> list:
@@ -1069,6 +1081,13 @@ class DockBar(QWidget):
         if self.trash_icon:
             self.trash_icon.deleteLater()
             self.trash_icon = None
+        # Reset cached auto-separators so they're recreated with the right parent
+        if self._sep_pinned_running is not None:
+            self._sep_pinned_running.deleteLater()
+            self._sep_pinned_running = None
+        if self._sep_apps_home is not None:
+            self._sep_apps_home.deleteLater()
+            self._sep_apps_home = None
         self.load_icons()
         # Re-apply running-app state so indicators survive the rebuild.
         # Suppress the bounce (these apps didn't just launch).

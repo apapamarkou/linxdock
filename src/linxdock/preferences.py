@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -25,6 +24,19 @@ from PyQt6.QtWidgets import (
 from .config import AppearanceConfig, DockConfig, save_config
 
 logger = logging.getLogger(__name__)
+
+# Icon spacing presets as a fraction of icon size
+_SPACING_FRACTIONS = {"Tight": 0.05, "Normal": 0.10, "Spacey": 0.15}
+_SPACING_LABELS = ["Tight", "Normal", "Spacey"]
+
+
+def _spacing_to_index(icon_spacing: int, icon_size: int) -> int:
+    """Return the combo index whose fraction is closest to the stored spacing."""
+    if icon_size <= 0:
+        return 1  # Normal
+    fraction = icon_spacing / icon_size
+    distances = [abs(fraction - _SPACING_FRACTIONS[label]) for label in _SPACING_LABELS]
+    return distances.index(min(distances))
 
 
 class PreferencesDialog(QDialog):
@@ -101,22 +113,35 @@ class PreferencesDialog(QDialog):
         self.position_combo.setCurrentIndex(position_map.get(self.config.position, 0))
         layout.addRow("Position:", self.position_combo)
 
-        # Background Color
-        self.bg_color_button = QPushButton(self.config.appearance.background_color)
+        # Background Color — swatch button showing the actual color
+        self._bg_color = QColor(self.config.appearance.background_color)
+        self.bg_color_button = QPushButton()
+        self._update_bg_button()
         self.bg_color_button.clicked.connect(self.choose_bg_color)
         layout.addRow("Background Color:", self.bg_color_button)
 
-        # Border Radius
-        self.border_radius_spinbox = QSpinBox()
-        self.border_radius_spinbox.setRange(0, 32)
-        self.border_radius_spinbox.setValue(self.config.appearance.border_radius)
-        layout.addRow("Border Radius:", self.border_radius_spinbox)
+        # Border Radius — slider 5–50
+        border_radius_layout = QHBoxLayout()
+        self.border_radius_slider = QSlider(Qt.Orientation.Horizontal)
+        self.border_radius_slider.setRange(5, 50)
+        self.border_radius_slider.setValue(
+            max(5, min(50, self.config.appearance.border_radius))
+        )
+        self.border_radius_label = QLabel(f"{self.border_radius_slider.value()}px")
+        self.border_radius_slider.valueChanged.connect(
+            lambda v: self.border_radius_label.setText(f"{v}px")
+        )
+        border_radius_layout.addWidget(self.border_radius_slider)
+        border_radius_layout.addWidget(self.border_radius_label)
+        layout.addRow("Border Radius:", border_radius_layout)
 
-        # Icon Spacing
-        self.icon_spacing_spinbox = QSpinBox()
-        self.icon_spacing_spinbox.setRange(0, 20)
-        self.icon_spacing_spinbox.setValue(self.config.appearance.icon_spacing)
-        layout.addRow("Icon Spacing:", self.icon_spacing_spinbox)
+        # Icon Spacing — Tight / Normal / Spacey
+        self.icon_spacing_combo = QComboBox()
+        self.icon_spacing_combo.addItems(_SPACING_LABELS)
+        self.icon_spacing_combo.setCurrentIndex(
+            _spacing_to_index(self.config.appearance.icon_spacing, self.config.icon_size)
+        )
+        layout.addRow("Icon Spacing:", self.icon_spacing_combo)
 
         return tab
 
@@ -144,37 +169,23 @@ class PreferencesDialog(QDialog):
         self.zoom_enabled_checkbox.setChecked(self.config.zoom_enabled)
         layout.addRow("Zoom Effect:", self.zoom_enabled_checkbox)
 
-        # Zoom Factor
-        self.zoom_factor_spinbox = QDoubleSpinBox()
-        self.zoom_factor_spinbox.setRange(1.0, 2.5)
-        self.zoom_factor_spinbox.setSingleStep(0.1)
-        self.zoom_factor_spinbox.setValue(self.config.zoom_factor)
-        self.zoom_factor_spinbox.setEnabled(self.config.zoom_enabled)
-        self.zoom_enabled_checkbox.toggled.connect(self.zoom_factor_spinbox.setEnabled)
-        layout.addRow("Zoom Factor:", self.zoom_factor_spinbox)
-
-        # Zoom Range
-        self.zoom_range_spinbox = QSpinBox()
-        self.zoom_range_spinbox.setRange(1, 5)
-        self.zoom_range_spinbox.setValue(self.config.zoom_range)
-        self.zoom_range_spinbox.setEnabled(self.config.zoom_enabled)
-        self.zoom_enabled_checkbox.toggled.connect(self.zoom_range_spinbox.setEnabled)
-        layout.addRow("Zoom Range:", self.zoom_range_spinbox)
-
-        # Click to Minimize
-        self.click_to_minimize_checkbox = QCheckBox()
-        self.click_to_minimize_checkbox.setChecked(self.config.click_to_minimize)
-        layout.addRow("Click to Minimize:", self.click_to_minimize_checkbox)
-
-        # Bounce on Launch
-        self.bounce_on_launch_checkbox = QCheckBox()
-        self.bounce_on_launch_checkbox.setChecked(self.config.bounce_on_launch)
-        layout.addRow("Bounce on Launch:", self.bounce_on_launch_checkbox)
-
-        # Bounce on Notify
-        self.bounce_on_notify_checkbox = QCheckBox()
-        self.bounce_on_notify_checkbox.setChecked(self.config.bounce_on_notify)
-        layout.addRow("Bounce on Notify:", self.bounce_on_notify_checkbox)
+        # Zoom Factor — slider 1.25–1.75 (stored ×100 as int)
+        zoom_factor_layout = QHBoxLayout()
+        self.zoom_factor_slider = QSlider(Qt.Orientation.Horizontal)
+        self.zoom_factor_slider.setRange(125, 175)
+        self.zoom_factor_slider.setValue(int(self.config.zoom_factor * 100))
+        self.zoom_factor_label = QLabel(f"{self.config.zoom_factor:.2f}×")
+        self.zoom_factor_slider.valueChanged.connect(
+            lambda v: self.zoom_factor_label.setText(f"{v / 100:.2f}×")
+        )
+        zoom_factor_enabled = self.config.zoom_enabled
+        self.zoom_factor_slider.setEnabled(zoom_factor_enabled)
+        self.zoom_factor_label.setEnabled(zoom_factor_enabled)
+        self.zoom_enabled_checkbox.toggled.connect(self.zoom_factor_slider.setEnabled)
+        self.zoom_enabled_checkbox.toggled.connect(self.zoom_factor_label.setEnabled)
+        zoom_factor_layout.addWidget(self.zoom_factor_slider)
+        zoom_factor_layout.addWidget(self.zoom_factor_label)
+        layout.addRow("Zoom Factor:", zoom_factor_layout)
 
         # Show Labels
         self.show_labels_checkbox = QCheckBox()
@@ -215,50 +226,59 @@ class PreferencesDialog(QDialog):
         self.workspace_awareness_checkbox.setChecked(self.config.workspace_awareness)
         layout.addRow("Workspace Awareness:", self.workspace_awareness_checkbox)
 
-        # Right-click Raises
-        self.right_click_raises_checkbox = QCheckBox()
-        self.right_click_raises_checkbox.setChecked(self.config.right_click_raises)
-        layout.addRow("Right-click Raises:", self.right_click_raises_checkbox)
-
         return tab
+
+    def _update_bg_button(self):
+        """Style the background-color button as a plain color swatch with no text."""
+        hex_color = self._bg_color.name()
+        self.bg_color_button.setText("")
+        self.bg_color_button.setStyleSheet(
+            f"background-color: {hex_color}; border: 1px solid #555; min-height: 24px;"
+        )
 
     def choose_bg_color(self):
         """Open color picker for background color."""
-        current_color = QColor(self.config.appearance.background_color)
-        color = QColorDialog.getColor(current_color, self, "Choose Background Color")
+        color = QColorDialog.getColor(self._bg_color, self, "Choose Background Color")
         if color.isValid():
-            self.bg_color_button.setText(color.name())
+            self._bg_color = color
+            self._update_bg_button()
 
     def get_config(self) -> DockConfig:
         """Build DockConfig from current widget values."""
         position_map = {0: "bottom", 1: "left", 2: "right"}
         multi_monitor_map = {0: "all", 1: "primary"}
 
+        icon_size = self.icon_size_spinbox.value()
+        spacing_label = _SPACING_LABELS[self.icon_spacing_combo.currentIndex()]
+        icon_spacing = round(icon_size * _SPACING_FRACTIONS[spacing_label])
+
         appearance = AppearanceConfig(
-            background_color=self.bg_color_button.text(),
-            border_radius=self.border_radius_spinbox.value(),
+            background_color=self._bg_color.name(),
+            border_radius=self.border_radius_slider.value(),
             padding=self.config.appearance.padding,  # Not exposed in UI
-            icon_spacing=self.icon_spacing_spinbox.value(),
+            icon_spacing=icon_spacing,
         )
 
         return DockConfig(
             position=position_map[self.position_combo.currentIndex()],
-            icon_size=self.icon_size_spinbox.value(),
+            icon_size=icon_size,
             auto_hide=self.auto_hide_checkbox.isChecked(),
             auto_hide_delay_ms=self.auto_hide_delay_spinbox.value(),
             transparency=self.transparency_slider.value() / 100.0,
             zoom_enabled=self.zoom_enabled_checkbox.isChecked(),
-            zoom_factor=self.zoom_factor_spinbox.value(),
-            zoom_range=self.zoom_range_spinbox.value(),
+            zoom_factor=self.zoom_factor_slider.value() / 100.0,
+            zoom_range=3,
             show_labels=self.show_labels_checkbox.isChecked(),
             label_font_size=self.label_font_size_spinbox.value(),
-            click_to_minimize=self.click_to_minimize_checkbox.isChecked(),
-            right_click_raises=self.right_click_raises_checkbox.isChecked(),
-            bounce_on_launch=self.bounce_on_launch_checkbox.isChecked(),
-            bounce_on_notify=self.bounce_on_notify_checkbox.isChecked(),
+            click_to_minimize=self.config.click_to_minimize,
+            right_click_raises=self.config.right_click_raises,
+            bounce_on_launch=self.config.bounce_on_launch,
+            bounce_on_notify=self.config.bounce_on_notify,
             appearance=appearance,
-            pinned_apps=self.config.pinned_apps,  # Preserve pinned apps
-            pinned_folders=self.config.pinned_folders,  # Preserve folders
+            pinned_apps=self.config.pinned_apps,
+            pinned_folders=self.config.pinned_folders,
+            pinned_home_folders=self.config.pinned_home_folders,
+            home_folder_views=self.config.home_folder_views,
             multi_monitor=multi_monitor_map[self.multi_monitor_combo.currentIndex()],
             workspace_awareness=self.workspace_awareness_checkbox.isChecked(),
         )
@@ -267,6 +287,7 @@ class PreferencesDialog(QDialog):
         """Apply changes without closing."""
         new_config = self.get_config()
         save_config(new_config)
+        self.config = new_config  # keep self.config in sync so repeated Apply is idempotent
         self.config_changed.emit(new_config)
         logger.info("Configuration applied")
 

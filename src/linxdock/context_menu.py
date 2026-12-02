@@ -548,18 +548,21 @@ def open_preferences_dialog(dock_bar, parent):
     open_preferences_dialog._dialog = dlg
 
     def on_config_changed(new_config):
-        dock_bar.apply_config(new_config)
         dock_window = parent.window()
+        # Update the window's config first so position_dock() (called inside
+        # apply_config) reads the correct panel/icon sizes.
         if hasattr(dock_window, "config"):
             dock_window.config = new_config
+        dock_bar.apply_config(new_config)
         if hasattr(dock_window, "position_dock"):
             dock_window.position_dock()
         logger.info(f"Config applied: icon_size={new_config.icon_size}")
 
     dlg.config_changed.connect(on_config_changed)
     dlg.finished.connect(lambda _: setattr(open_preferences_dialog, "_dialog", None))
-    dlg.exec()
-    open_preferences_dialog._dialog = None
+    dlg.show()
+    dlg.raise_()
+    dlg.activateWindow()
 
 
 def launch_action_cmd(cmd: str):

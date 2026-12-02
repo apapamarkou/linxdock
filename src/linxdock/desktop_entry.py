@@ -130,13 +130,23 @@ class DesktopIndex:
     # ------------------------------------------------------------------ #
 
     def _build(self):
-        # Scan each directory once, then add flatpak dirs (deduplicated)
-        scanned: list[str] = []
+        # Scan directories in XDG precedence order: system first, user last.
+        # We iterate in that order and use direct assignment so that later
+        # (higher-priority) entries overwrite earlier ones.  User files in
+        # ~/.local/share/applications therefore always win over system files
+        # for the same key.
         dirs = [
             "/usr/share/applications",
             "/usr/local/share/applications",
+        ] + _FLATPAK_DIRS + [
             str(Path.home() / ".local/share/applications"),
-        ] + _FLATPAK_DIRS
+        ]
+
+        # Collect all paths while preserving per-directory order; deduplicate
+        # across directories (a file that appears in two dirs is kept once,
+        # from the first dir it appears in — dedup doesn't affect the
+        # overwrite logic below because we write by content key, not path).
+        scanned: list[str] = []
         for d in dirs:
             dpath = Path(d)
             if dpath.exists():
@@ -144,9 +154,8 @@ class DesktopIndex:
         paths = list(dict.fromkeys(scanned))
 
         # Record mtimes of watched dirs
-        watched = dirs
         self._mtimes = {}
-        for d in watched:
+        for d in dirs:
             try:
                 self._mtimes[d] = Path(d).stat().st_mtime
             except OSError:
@@ -162,25 +171,50 @@ class DesktopIndex:
                 entry = DesktopEntry(path)
                 if entry.get("Type") != "Application":
                     continue
-                stem = Path(path).stem.lower()
-                self.by_basename.setdefault(stem, path)
 
+                # Skip entries that are pure URL/MIME handlers with no
+                # StartupWMClass: they own no windows and should not steal
+                # exec-basename or name keys from the real app desktop file.
+                # Detection: NoDisplay=true combined with a URL-only Exec
+                # (%u / %U placeholder but no %f/%F), or the stem ends with
+                # "-url-handler".  Such files may still match by exact
+                # basename (step 1/2 in match()), but won't claim shared keys.
                 swc = entry.get("StartupWMClass", "")
-                if swc:
-                    self.by_startup_wm_class.setdefault(swc.lower(), path)
-
+                no_display = entry.get("NoDisplay", "").lower() == "true"
                 exec_val = entry.getExec() or ""
-                if exec_val:
-                    try:
-                        first_token = shlex.split(exec_val)[0]
-                        eb = os.path.basename(first_token).lower()
-                        self.by_exec_basename.setdefault(eb, path)
-                    except ValueError:
-                        pass
+                is_url_handler = (
+                    Path(path).stem.lower().endswith("-url-handler")
+                    or (
+                        no_display
+                        and bool(exec_val)
+                        and ("%u" in exec_val.lower() or "%U" in exec_val)
+                        and "%f" not in exec_val.lower()
+                        and "%F" not in exec_val
+                    )
+                )
 
-                name = entry.getName() or ""
-                if name:
-                    self.by_name.setdefault(name.lower(), path)
+                stem = Path(path).stem.lower()
+                # Direct assignment: later (user) files overwrite earlier
+                # (system) files for the same key.
+                self.by_basename[stem] = path
+
+                if swc:
+                    self.by_startup_wm_class[swc.lower()] = path
+
+                # URL-handler entries are excluded from exec-basename and name
+                # lookups so they don't shadow the real app desktop file.
+                if not is_url_handler:
+                    if exec_val:
+                        try:
+                            first_token = shlex.split(exec_val)[0]
+                            eb = os.path.basename(first_token).lower()
+                            self.by_exec_basename[eb] = path
+                        except ValueError:
+                            pass
+
+                    name = entry.getName() or ""
+                    if name:
+                        self.by_name[name.lower()] = path
             except Exception:
                 pass
 
