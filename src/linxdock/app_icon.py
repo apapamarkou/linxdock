@@ -35,6 +35,10 @@ class AppIcon(QWidget):
         self.current_scale = 1.0
         self._bounce_offset = 0.0
 
+        # Poof (drag-to-unpin) animation state
+        self._poof_progress = 0.0
+        self.poof_animation = None
+
         # Window preview state
         self._preview_visible = False
         from PyQt6.QtCore import QTimer
@@ -69,6 +73,21 @@ class AppIcon(QWidget):
     def bounceOffset(self, value: float):
         self._bounce_offset = value
         # Repaint the parent, which draws us
+        dock = self._dock_bar()
+        if dock is not None:
+            dock.update()
+
+    # ------------------------------------------------------------------ #
+    #  Poof progress (animated during drag-outside-dock removal)
+    # ------------------------------------------------------------------ #
+
+    @pyqtProperty(float)
+    def poofProgress(self) -> float:
+        return self._poof_progress
+
+    @poofProgress.setter
+    def poofProgress(self, value: float):
+        self._poof_progress = value
         dock = self._dock_bar()
         if dock is not None:
             dock.update()
@@ -302,7 +321,68 @@ class AppIcon(QWidget):
         drag.setPixmap(pixmap)
         drag.setHotSpot(pixmap.rect().center())
         logger.info(f"Starting drag for {self.app_entry.name} (mime={mime_type})")
-        drag.exec(Qt.DropAction.MoveAction)
+
+        # Reset the dock's "drag left" flag before the drag starts so a stale
+        # value from a previous drag cannot trigger an accidental unpin.
+        dock = self._dock_bar()
+        if dock is not None:
+            dock._drag_left_dock_path = None
+
+        drag.exec(Qt.DropAction.MoveAction | Qt.DropAction.CopyAction)
+
+        # ---- Drag-outside-dock: unpin (with optional poof) ----
+        # We use the dock's _drag_left_dock_path flag rather than the return
+        # value of drag.exec() because on Wayland the compositor may return
+        # MoveAction even when the drop lands on the desktop (not the dock).
+        # dragLeaveEvent on DockBar sets the flag when the cursor leaves the
+        # dock surface; dropEvent on DockBar clears it when a drop lands inside.
+        if (
+            self.app_entry.is_pinned
+            and dock is not None
+            and dock._drag_left_dock_path == self.app_entry.desktop_path
+        ):
+            dock._drag_left_dock_path = None   # consume
+            self._handle_drag_outside_dock()
+
+    def _handle_drag_outside_dock(self):
+        """Called when a pinned icon was dragged and released outside the dock.
+
+        If the app is running: silently unpin (the icon stays as a running dot).
+        If the app is not running: play a macOS-style poof animation, then unpin.
+        """
+        dock = self._dock_bar()
+        if dock is None:
+            return
+
+        logger.info(
+            f"Drag-to-unpin: {self.app_entry.name} "
+            f"(running={self.app_entry.is_running})"
+        )
+
+        if self.app_entry.is_running:
+            # App is open — just unpin silently; the running icon remains.
+            dock.unpin_app(self.app_entry.desktop_path)
+        else:
+            # App is closed — show poof then unpin.
+            self._play_poof(dock)
+
+    def _play_poof(self, dock):
+        """Start the poof animation; unpin when it finishes."""
+        from .animations import create_poof_animation
+
+        desktop_path = self.app_entry.desktop_path  # capture before widget is rebuilt
+
+        anim = create_poof_animation(self)
+
+        def _on_finished():
+            self._poof_progress = 0.0
+            self.poof_animation = None
+            dock.unpin_app(desktop_path)
+
+        anim.finished.connect(_on_finished)
+        self.poof_animation = anim
+        anim.start()
+        logger.info(f"Poof animation started for {self.app_entry.name}")
 
     def mouseReleaseEvent(self, event):
         """Fallback handler — primary click handling is done in DockBar.mouseReleaseEvent."""

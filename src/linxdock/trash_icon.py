@@ -238,12 +238,13 @@ class TrashIcon(QWidget):
         trash_path = Path.home() / ".local/share/Trash/files"
         trash_path.mkdir(parents=True, exist_ok=True)
         self.trash_watcher.addPath(str(trash_path))
-        self.trash_watcher.directoryChanged.connect(lambda: self.update_icon())
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.open_trash()
-        super().mouseReleaseEvent(event)
+        import weakref
+        _ref = weakref.ref(self)
+        def _on_dir_changed(_path=None):
+            obj = _ref()
+            if obj is not None:
+                obj.update_icon()
+        self.trash_watcher.directoryChanged.connect(_on_dir_changed)
 
     def contextMenuEvent(self, event):
         self._show_context_menu(event.globalPos())

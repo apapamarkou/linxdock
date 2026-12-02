@@ -83,6 +83,14 @@ class DockBar(QWidget):
         self._ghost_prev_index: int = -1
         self._ghost_prev_slot_width: float = 0.0
 
+        # Desktop path of a pinned icon whose drag just left the dock surface.
+        # Set by dragLeaveEvent, cleared by dropEvent (drop landed inside dock).
+        # AppIcon reads this after drag.exec() to decide whether to unpin.
+        self._drag_left_dock_path: str | None = None
+        # Desktop path currently being dragged (set in dragEnterEvent where MIME
+        # data is available; read in dragLeaveEvent which has no mimeData).
+        self._active_reorder_path: str | None = None
+
         # Cache for the last known running-app dict (restored after _rebuild)
         self._last_running: dict = {}
 
@@ -695,6 +703,29 @@ class DockBar(QWidget):
                 painter.setFont(f)
                 painter.drawText(bx - 9, by - 9, 18, 18, Qt.AlignmentFlag.AlignCenter, txt)
 
+        # ---- Poof overlay (drag-to-unpin animation) ----
+        # Drawn on top of the icon while poofProgress is active.
+        for i, icon in enumerate(slots):
+            poof = getattr(icon, "_poof_progress", 0.0)
+            if poof <= 0.01:
+                continue
+            if i not in slots_to_centers:
+                continue
+            ci = slots_to_centers[i]
+            scale = self._scales[i]
+            cx = pl + centers[ci]
+            # poof_scale: icon expands from 1× to ~1.6× as poof progresses
+            poof_scale = 1.0 + poof * 0.6
+            scaled = int(base * scale * poof_scale)
+            # opacity fades from ~1.0 to 0.0 as poof progresses
+            opacity = max(0.0, 1.0 - poof)
+            draw_x = cx - scaled // 2
+            draw_y = icon_baseline - scaled
+            painter.save()
+            painter.setOpacity(opacity)
+            painter.drawPixmap(QRect(draw_x, draw_y, scaled, scaled), icon._pixmap)
+            painter.restore()
+
         # ---- Trash ----
         if self.trash_icon:
             trash_x = pl + panel_w - pad - base
@@ -1075,6 +1106,9 @@ class DockBar(QWidget):
             ghost_pixmap = None
             if mime.hasFormat("application/x-linxdock-reorder"):
                 dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
+                # Track which pinned icon is currently being dragged so
+                # dragLeaveEvent (which has no mimeData) can read it.
+                self._active_reorder_path = dp
                 for icon in self.pinned_icons:
                     if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
                         ghost_pixmap = icon._pixmap
@@ -1108,7 +1142,12 @@ class DockBar(QWidget):
                 self._start_ghost(ghost_pixmap, idx, dp)
         elif mime.hasUrls():
             # Allow file drags to pass through to child folder-icon widgets.
+            # Also light up the trash icon if the cursor is over it.
             event.acceptProposedAction()
+            pos = event.position().toPoint()
+            if self.trash_icon and self._icon_at(pos.x(), pos.y()) is self.trash_icon:
+                self.trash_icon.drag_hover = True
+                self.trash_icon.update()
         else:
             event.ignore()
 
@@ -1118,6 +1157,13 @@ class DockBar(QWidget):
                 event.mimeData().hasFormat("application/x-linxpad-desktop-path")):
             if event.mimeData().hasUrls():
                 event.acceptProposedAction()
+                # Update trash hover highlight as cursor moves
+                pos = event.position().toPoint()
+                if self.trash_icon:
+                    over_trash = self._icon_at(pos.x(), pos.y()) is self.trash_icon
+                    if over_trash != self.trash_icon.drag_hover:
+                        self.trash_icon.drag_hover = over_trash
+                        self.trash_icon.update()
             else:
                 event.ignore()
             return
@@ -1129,12 +1175,24 @@ class DockBar(QWidget):
         event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
+        # QDragLeaveEvent has no mimeData — use _active_reorder_path which was
+        # captured in dragEnterEvent when the drag first entered the dock.
+        if self._active_reorder_path is not None:
+            self._drag_left_dock_path = self._active_reorder_path
+            logger.info(f"dragLeaveEvent: pinned icon left dock, candidate for unpin: {self._active_reorder_path}")
+            self._active_reorder_path = None
         self.insertion_index = None
         self._stop_ghost()
+        if self.trash_icon and self.trash_icon.drag_hover:
+            self.trash_icon.drag_hover = False
+            self.trash_icon.update()
         self.update()
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
+        # A drop landed inside the dock — cancel any pending drag-to-unpin.
+        self._drag_left_dock_path = None
+        self._active_reorder_path = None
         mime = event.mimeData()
         if mime.hasFormat("application/x-linxdock-reorder"):
             dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
@@ -1150,6 +1208,23 @@ class DockBar(QWidget):
             dp = bytes(mime.data("application/x-linxpad-desktop-path")).decode("utf-8")
             self.pin_app(dp, self.insertion_index)
             event.acceptProposedAction()
+        elif mime.hasUrls():
+            # File drag from an external source (e.g. file manager).
+            # Delegate to whichever child widget the cursor is over.
+            pos = event.position().toPoint()
+            target = self._icon_at(pos.x(), pos.y())
+            if target is self.trash_icon and self.trash_icon is not None:
+                paths = [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+                if paths:
+                    self.trash_icon.move_files_to_trash(paths)
+                event.acceptProposedAction()
+            else:
+                # May be a folder icon — let the child handle it.
+                child = self.childAt(pos)
+                if child is not None and hasattr(child, "dropEvent"):
+                    child.dropEvent(event)
+                else:
+                    event.ignore()
         else:
             event.ignore()
         self.insertion_index = None

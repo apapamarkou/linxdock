@@ -11,6 +11,9 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtWidgets import QWidget
 
+# Total duration of the poof animation in milliseconds.
+POOF_DURATION_MS = 420
+
 logger = logging.getLogger(__name__)
 
 
@@ -121,6 +124,29 @@ def create_fade_animation(widget: QWidget, end_opacity: float) -> QPropertyAnima
 
     logger.debug(f"Created fade animation for {widget.objectName()} to opacity {end_opacity}")
     return animation
+
+
+def create_poof_animation(widget: QWidget) -> QPropertyAnimation:
+    """Create a macOS-style 'poof' animation for icon removal.
+
+    Animates the ``poofProgress`` float property (0.0 → 1.0) on *widget*.
+    The DockBar reads this value during ``paintEvent`` to draw the icon at
+    an expanding scale with decreasing opacity, reproducing the classic
+    macOS dock-removal smoke-puff effect.
+
+    Args:
+        widget: AppIcon that exposes a ``poofProgress`` pyqtProperty(float).
+
+    Returns:
+        QPropertyAnimation ready to start (not yet started).
+    """
+    anim = QPropertyAnimation(widget, b"poofProgress")
+    anim.setDuration(POOF_DURATION_MS)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+    logger.debug(f"Created poof animation for {widget.objectName()}")
+    return anim
 
 
 def compute_zoom_scale(
