@@ -73,6 +73,73 @@ def run_about(version: str) -> None:
     _emit(True)
 
 
+def run_confirm_empty_trash() -> None:
+    """Show an Empty Trash confirmation dialog, then empty if confirmed."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    msg = QMessageBox(None)
+    msg.setWindowTitle("Empty Trash")
+    msg.setText("Permanently delete all items in the Trash?")
+    msg.setInformativeText("This action cannot be undone.")
+    msg.setIcon(QMessageBox.Icon.Warning)
+    msg.setStandardButtons(
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel
+    )
+    msg.setDefaultButton(QMessageBox.StandardButton.Cancel)
+    if msg.exec() == QMessageBox.StandardButton.Yes:
+        _emit(_do_empty_trash())
+    else:
+        _emit(False)
+
+
+def _do_empty_trash() -> bool:
+    """Delete all items from the FreeDesktop trash directories.
+
+    Tries ``gio trash --empty`` first; if that fails (exit != 0 or not found),
+    falls back to manually removing every entry under
+    ``~/.local/share/Trash/files/`` and ``~/.local/share/Trash/info/``.
+    """
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    # --- try gio first ---
+    try:
+        result = subprocess.run(
+            ["gio", "trash", "--empty"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if result.returncode == 0:
+            logger.info("Trash emptied via gio")
+            return True
+        logger.warning("gio trash --empty failed (%d): %s", result.returncode, result.stderr.strip())
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning("gio trash --empty unavailable: %s", e)
+
+    # --- manual fallback: remove files/ and info/ contents ---
+    trash_root = Path.home() / ".local/share/Trash"
+    errors = []
+    for subdir in ("files", "info"):
+        target = trash_root / subdir
+        if not target.exists():
+            continue
+        for entry in target.iterdir():
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            except OSError as exc:
+                errors.append(str(exc))
+                logger.error("Failed to delete %s: %s", entry, exc)
+
+    if errors:
+        logger.error("Empty trash completed with %d error(s)", len(errors))
+    else:
+        logger.info("Trash emptied via manual fallback")
+    return len(errors) == 0
+
+
 def run_preferences() -> None:
     """Show the Preferences dialog; the dock applies the saved config file."""
     from .config import load_config
@@ -121,6 +188,9 @@ def main(argv=None) -> int:
     if dialog == "about":
         version = argv[1] if len(argv) > 1 else ""
         run_about(version)
+        return 0
+    if dialog == "confirm_empty_trash":
+        run_confirm_empty_trash()
         return 0
 
     print(f"unknown dialog: {dialog}", file=sys.stderr)

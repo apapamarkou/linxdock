@@ -531,6 +531,8 @@ class DockBar(QWidget):
                 icon.mouseReleaseEvent(event)
             elif isinstance(icon, HomeDirFolderIcon):
                 icon.mouseReleaseEvent(event)
+            elif isinstance(icon, TrashIcon):
+                icon._show_context_menu(event.globalPosition().toPoint())
             else:
                 menu = create_dock_context_menu(self, self)
                 if menu is not None:
@@ -704,6 +706,23 @@ class DockBar(QWidget):
                 painter.drawLine(sep_x, py + 10, sep_x, py + self.panel_h - 10)
             painter.drawPixmap(QRect(trash_x, icon_baseline - base, base, base),
                                self.trash_icon._pixmap)
+
+        # ---- Folder-icon drag-hover ring ----
+        # Drawn after main icons so the ring appears on top.
+        for i, icon in enumerate(slots):
+            if not getattr(icon, "drag_hover", False):
+                continue
+            if i not in slots_to_centers:
+                continue
+            ci = slots_to_centers[i]
+            cx = pl + centers[ci]
+            cy = icon_baseline - base // 2
+            r = base // 2 + 4
+            painter.save()
+            painter.setPen(QPen(QColor(140, 200, 255, 200), 3))
+            painter.setBrush(QColor(140, 200, 255, 40))
+            painter.drawEllipse(cx - r, cy - r, r * 2, r * 2)
+            painter.restore()
 
         # ---- Ghost drag placeholder ----
         # The ghost slot is already baked into centers[] by _compute_layout.
@@ -1087,6 +1106,9 @@ class DockBar(QWidget):
             self.insertion_index = idx
             if ghost_pixmap is not None:
                 self._start_ghost(ghost_pixmap, idx, dp)
+        elif mime.hasUrls():
+            # Allow file drags to pass through to child folder-icon widgets.
+            event.acceptProposedAction()
         else:
             event.ignore()
 
@@ -1094,7 +1116,10 @@ class DockBar(QWidget):
         if not (event.mimeData().hasFormat("application/x-linxdock-reorder") or
                 event.mimeData().hasFormat("application/x-linxdock-pin") or
                 event.mimeData().hasFormat("application/x-linxpad-desktop-path")):
-            event.ignore()
+            if event.mimeData().hasUrls():
+                event.acceptProposedAction()
+            else:
+                event.ignore()
             return
         new_idx = self._get_drop_index(event.position().toPoint().x())
         if new_idx != self.insertion_index:

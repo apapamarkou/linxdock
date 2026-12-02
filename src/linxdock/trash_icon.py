@@ -1,6 +1,7 @@
 """Trash icon with drag-accept."""
 
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -47,15 +48,101 @@ class TrashIcon(QWidget):
         self.update()
         logger.debug(f"Trash icon updated: {icon_name}")
 
+    def is_trash_empty(self) -> bool:
+        """Return True if the trash directory contains no files."""
+        trash_path = Path.home() / ".local/share/Trash/files"
+        if not trash_path.exists():
+            return True
+        return not any(trash_path.iterdir())
+
     def open_trash(self):
-        """Open file manager to trash location."""
-        from PyQt6.QtCore import QUrl
-        from PyQt6.QtGui import QDesktopServices
-        success = QDesktopServices.openUrl(QUrl("trash:///"))
-        if not success:
-            trash_path = Path.home() / ".local/share/Trash/files"
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(trash_path)))
-        logger.info("Opened trash in file manager")
+        """Open the trash in the default file manager."""
+        try:
+            env = os.environ.copy()
+            env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
+            subprocess.Popen(["xdg-open", "trash:///"], env=env)
+            logger.info("Opened trash via xdg-open")
+        except FileNotFoundError:
+            # xdg-open not available; fall back to Qt
+            from PyQt6.QtCore import QUrl
+            from PyQt6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl("trash:///"))
+            logger.info("Opened trash via QDesktopServices (xdg-open not found)")
+
+    def empty_trash(self):
+        """Ask for confirmation then permanently delete all trash items."""
+        from .layer_shell import layer_shell_active
+
+        if layer_shell_active():
+            # In-process dialogs become fullscreen layer surfaces on Wayland;
+            # run the confirmation + gio call in a child process.
+            from .dialog_runner import spawn_dialog
+
+            def _on_result(success):
+                # Drop the process reference now that we have the result.
+                self._empty_trash_proc = None
+                if success:
+                    logger.info("Trash emptied successfully (via dialog_runner)")
+                    self.update_icon()
+
+            # Keep a reference so the QProcess isn't garbage-collected before
+            # it finishes and can fire its finished signal.
+            self._empty_trash_proc = spawn_dialog(
+                "confirm_empty_trash", on_result=_on_result
+            )
+        else:
+            from PyQt6.QtWidgets import QMessageBox
+            msg = QMessageBox(self.window())
+            msg.setWindowTitle("Empty Trash")
+            msg.setText("Permanently delete all items in the Trash?")
+            msg.setInformativeText("This action cannot be undone.")
+            msg.setIcon(QMessageBox.Icon.Warning)
+            msg.setStandardButtons(
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel
+            )
+            msg.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            if msg.exec() != QMessageBox.StandardButton.Yes:
+                return
+            self._do_empty_trash_direct()
+
+    def _do_empty_trash_direct(self):
+        """Empty trash directly (X11 path): gio first, manual fallback."""
+        import shutil
+
+        try:
+            result = subprocess.run(
+                ["gio", "trash", "--empty"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if result.returncode == 0:
+                logger.info("Trash emptied via gio")
+                self.update_icon()
+                return
+            logger.warning("gio trash --empty failed (%d): %s", result.returncode, result.stderr.strip())
+        except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+            logger.warning("gio trash --empty unavailable: %s", e)
+
+        trash_root = Path.home() / ".local/share/Trash"
+        errors = []
+        for subdir in ("files", "info"):
+            target = trash_root / subdir
+            if not target.exists():
+                continue
+            for entry in target.iterdir():
+                try:
+                    if entry.is_dir() and not entry.is_symlink():
+                        shutil.rmtree(entry)
+                    else:
+                        entry.unlink()
+                except OSError as exc:
+                    errors.append(str(exc))
+                    logger.error("Failed to delete %s: %s", entry, exc)
+
+        if errors:
+            logger.error("Empty trash completed with %d error(s)", len(errors))
+        else:
+            logger.info("Trash emptied via manual fallback")
+        self.update_icon()
 
     def dragEnterEvent(self, event):
         """Accept file drops and app reorder drops."""
@@ -157,6 +244,16 @@ class TrashIcon(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self.open_trash()
         super().mouseReleaseEvent(event)
+
+    def contextMenuEvent(self, event):
+        self._show_context_menu(event.globalPos())
+
+    def _show_context_menu(self, global_pos):
+        from .context_menu import create_trash_context_menu
+
+        menu = create_trash_context_menu(self)
+        if menu is not None:
+            menu.exec(global_pos)
 
     def paintEvent(self, event):
         """No-op: DockBar paints us. Draw hover ring only."""

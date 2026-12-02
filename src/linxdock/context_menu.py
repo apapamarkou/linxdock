@@ -350,6 +350,52 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     return menu
 
 
+
+# ------------------------------------------------------------------ #
+#  Trash icon context menu
+# ------------------------------------------------------------------ #
+
+def create_trash_context_menu(trash_icon) -> "QMenu | None":
+    """Create context menu for the trash icon.
+
+    On Wayland+layer-shell: shows an OverlayPopup and returns None.
+    On X11: returns a QMenu for the caller to exec().
+    """
+    from .layer_shell import layer_shell_active
+
+    is_empty = trash_icon.is_trash_empty()
+
+    def _open():
+        trash_icon.open_trash()
+
+    def _empty():
+        trash_icon.empty_trash()
+
+    if layer_shell_active():
+        items = [
+            ("Open in Files", _open, True),
+            _SEP,
+            ("Empty Trash", _empty, not is_empty),
+        ]
+        dock_window = trash_icon.window()
+        anchor = dock_window.local_to_screen(
+            trash_icon.mapTo(dock_window, trash_icon.rect().center())
+        )
+        _show_overlay_menu(items, anchor, trash_icon, dock_window=dock_window)
+        logger.info("overlay popup: trash context menu")
+        return None
+
+    logger.info("native popup: trash context menu")
+    menu = QMenu(trash_icon)
+    open_action = menu.addAction(QIcon.fromTheme("system-file-manager"), "Open in Files")
+    open_action.triggered.connect(_open)
+    menu.addSeparator()
+    empty_action = menu.addAction(QIcon.fromTheme("edit-delete"), "Empty Trash")
+    empty_action.setEnabled(not is_empty)
+    empty_action.triggered.connect(_empty)
+    return menu
+
+
 # ------------------------------------------------------------------ #
 #  Dock (empty area) context menu
 # ------------------------------------------------------------------ #

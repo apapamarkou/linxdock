@@ -57,7 +57,7 @@ class DockConfig:
 
     # Pinned home-directory folders (filesystem paths shown as recent-files fans)
     pinned_home_folders: list[str] = field(default_factory=list)
-    # Per-folder view type: "grid" | "list" | "accordion"
+    # Per-folder view type: "grid" | "list" | "fan_stack"
     home_folder_views: dict[str, str] = field(default_factory=dict)
 
     # Advanced
