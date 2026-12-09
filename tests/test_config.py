@@ -81,7 +81,7 @@ def test_validate_pinned_folders_invalid_types():
 def test_atomic_save_uses_temp_file_then_replace(tmp_path):
     """save_config() writes to a temp file first, then atomically replaces the final path."""
     import os
-    from unittest.mock import call, patch
+    from unittest.mock import patch
 
     config = DockConfig(icon_size=56)
     config_path = tmp_path / "config.toml"
@@ -131,9 +131,14 @@ def test_atomic_save_cleans_up_temp_file_on_write_error(tmp_path):
         created_tmp_files.append(f.name)
         return f
 
-    with patch("linxdock.config.tempfile.NamedTemporaryFile", side_effect=capturing_named_temp):
-        with patch("linxdock.config.tomli_w.dump", side_effect=OSError("disk full")):
-            result = save_config(config, config_path)
+    with (
+        patch(
+            "linxdock.config.tempfile.NamedTemporaryFile",
+            side_effect=capturing_named_temp,
+        ),
+        patch("linxdock.config.tomli_w.dump", side_effect=OSError("disk full")),
+    ):
+        result = save_config(config, config_path)
 
     assert result is False
     # The final config file should NOT have been created
@@ -166,9 +171,14 @@ def test_atomic_save_original_unchanged_on_replace_error(tmp_path):
         created_tmp.append(f.name)
         return f
 
-    with patch("linxdock.config.tempfile.NamedTemporaryFile", side_effect=capturing_ntf):
-        with patch("linxdock.config.os.replace", side_effect=OSError("simulated kill during replace")):
-            result = save_config(new_config, config_path)
+    with (
+        patch("linxdock.config.tempfile.NamedTemporaryFile", side_effect=capturing_ntf),
+        patch(
+            "linxdock.config.os.replace",
+            side_effect=OSError("simulated kill during replace"),
+        ),
+    ):
+        result = save_config(new_config, config_path)
 
     assert result is False
     # Original file must be byte-for-byte unchanged
@@ -255,9 +265,9 @@ def test_parse_rgba_color():
     assert _parse_color("invalid") == "#1e1e2e"
     assert _parse_color("") == "#1e1e2e"
     assert _parse_color("#gg0000") == "#1e1e2e"  # non-hex chars
-    assert _parse_color("#fff") == "#1e1e2e"     # too short
-    assert _parse_color(None) == "#1e1e2e"       # wrong type
-    assert _parse_color(123) == "#1e1e2e"        # wrong type
+    assert _parse_color("#fff") == "#1e1e2e"  # too short
+    assert _parse_color(None) == "#1e1e2e"  # wrong type
+    assert _parse_color(123) == "#1e1e2e"  # wrong type
 
 
 def test_readme_example_config(tmp_path):
@@ -269,9 +279,7 @@ def test_readme_example_config(tmp_path):
         "icon_size": 56,
         "auto_hide": True,
         "zoom_factor": 1.6,
-        "appearance": {
-            "background_color": "#1e1e2e"
-        },
+        "appearance": {"background_color": "#1e1e2e"},
     }
 
     temp_path = tmp_path / "readme_example.toml"

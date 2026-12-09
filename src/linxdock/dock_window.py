@@ -9,17 +9,10 @@ from PyQt6.QtGui import QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from .config import DockConfig
-from .dbus_service import register_dbus_service
+from .dbus_adapter import register_dbus_adapter
 from .dock_bar import DockBar
 from .layer_shell import apply_layer_shell
 from .task_manager import TaskManager
-
-try:
-    from importlib.util import find_spec
-
-    HAS_DBUS = find_spec("dbus") is not None
-except ImportError:
-    HAS_DBUS = False
 
 logger = logging.getLogger(__name__)
 
@@ -74,10 +67,10 @@ class DockWindow(QWidget):
             )
             self.task_manager.start()
 
-        self.dbus_service = register_dbus_service(self.dock_bar)
-        if self.dbus_service:
+        self._dbus_host, self._dbus_adapter = register_dbus_adapter(self.dock_bar)
+        if self._dbus_adapter:
             try:
-                self.dbus_service.DockReady()
+                self._dbus_adapter.DockReady()
             except (AttributeError, RuntimeError):
                 pass
 

@@ -12,15 +12,6 @@ from .dock_window import DockWindow
 
 logger = logging.getLogger(__name__)
 
-# Setup D-Bus GLib main loop integration
-try:
-    import dbus.mainloop.glib
-    from gi.repository import GLib
-
-    HAS_DBUS = True
-except ImportError:
-    HAS_DBUS = False
-
 
 def setup_logging():
     """Configure logging."""
@@ -76,11 +67,6 @@ def main():
         f"Configuration loaded: position={config.position}, icon_size={config.icon_size}"
     )
 
-    # Setup D-Bus mainloop (must be before QApplication)
-    if HAS_DBUS:
-        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
-        logger.info("D-Bus GLib mainloop initialized")
-
     # Create Qt application
     try:
         app = QApplication(sys.argv)
@@ -94,14 +80,6 @@ def main():
 
     app.setApplicationName("linxdock")
     app.setOrganizationName("linxdock")
-
-    # Integrate GLib main loop with Qt event loop
-    if HAS_DBUS:
-        glib_timer = QTimer()
-        glib_timer.setInterval(10)  # Process GLib events every 10ms
-        glib_timer.timeout.connect(lambda: GLib.MainContext.default().iteration(False))
-        glib_timer.start()
-        logger.info("GLib mainloop integrated with Qt")
 
     # Create dock window
     dock_window = DockWindow(config)

@@ -213,15 +213,11 @@ def _parse_color(value: str) -> str:
 
     if value.startswith("#"):
         hex_part = value[1:7]  # Take first 6 chars after #
-        if len(hex_part) == 6 and all(
-            c in "0123456789abcdefABCDEF" for c in hex_part
-        ):
+        if len(hex_part) == 6 and all(c in "0123456789abcdefABCDEF" for c in hex_part):
             return f"#{hex_part}"
         return "#1e1e2e"
 
-    rgb_match = re.match(
-        r"rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)", value
-    )
+    rgb_match = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)", value)
     if rgb_match:
         r, g, b = [int(x) for x in rgb_match.groups()]
         if all(0 <= c <= 255 for c in (r, g, b)):
@@ -376,7 +372,7 @@ def save_config(config: DockConfig, path: Path | None = None) -> bool:
         os.replace(tmp_path, config_path)
         logger.info(f"Saved config to {config_path}")
         return True
-    except Exception as e:
+    except (OSError, TypeError) as e:
         logger.error(f"Failed to save config: {e}")
         return False
     finally:
