@@ -193,6 +193,73 @@ def _is_hex_color(value: str) -> bool:
     return all(c in "0123456789abcdefABCDEF" for c in value[1:])
 
 
+def _parse_color(value: str) -> str:
+    """Parse color string and convert to #rrggbb format.
+
+    Accepts:
+    - #rrggbb
+    - #rrggbbaa (alpha stripped)
+    - rgba(r, g, b, a) - converted to hex
+    - rgb(r, g, b) - converted to hex
+
+    Returns #rrggbb or default "#1e1e2e" on error.
+    """
+    import re
+
+    if not isinstance(value, str):
+        return "#1e1e2e"
+
+    value = value.strip()
+
+    if value.startswith("#"):
+        hex_part = value[1:7]  # Take first 6 chars after #
+        if len(hex_part) == 6 and all(
+            c in "0123456789abcdefABCDEF" for c in hex_part
+        ):
+            return f"#{hex_part}"
+        return "#1e1e2e"
+
+    rgb_match = re.match(
+        r"rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)", value
+    )
+    if rgb_match:
+        r, g, b = [int(x) for x in rgb_match.groups()]
+        if all(0 <= c <= 255 for c in (r, g, b)):
+            return f"#{r:02x}{g:02x}{b:02x}"
+
+    return "#1e1e2e"
+
+
+def _migrate_legacy_keys(data: dict) -> dict:
+    """Migrate deprecated config keys to current names.
+
+    Returns a new dict with migrated keys and logs warnings.
+    """
+    migrations = {
+        "zoom_scale": "zoom_factor",
+        "auto_hide_enabled": "auto_hide",
+    }
+
+    migrated = data.copy()
+    for old_key, new_key in migrations.items():
+        if old_key in migrated:
+            if new_key not in migrated:
+                migrated[new_key] = migrated[old_key]
+                logger.warning(
+                    f"Config key '{old_key}' is deprecated, use '{new_key}' instead"
+                )
+            del migrated[old_key]
+
+    # Remove unsupported keys
+    unsupported = ["indicator_color"]
+    for key in unsupported:
+        if key in migrated:
+            logger.warning(f"Config key '{key}' is not supported and will be ignored")
+            del migrated[key]
+
+    return migrated
+
+
 def validate_config(config: DockConfig) -> DockConfig:
     """Validate and clamp a DockConfig per the spec's validation table.
 
@@ -223,11 +290,17 @@ def validate_config(config: DockConfig) -> DockConfig:
     ap.border_radius = int(_clamp(ap.border_radius, 5, 50, 16, "border_radius", errors))
     ap.padding = int(_clamp(ap.padding, 0, 32, 8, "padding", errors))
     ap.icon_spacing = int(_clamp(ap.icon_spacing, 0, 20, 6, "icon_spacing", errors))
-    if not _is_hex_color(ap.background_color):
-        errors.append(
-            f"background_color: invalid hex color {ap.background_color!r}, using default"
-        )
-        ap.background_color = "#1e1e2e"
+    parsed = _parse_color(ap.background_color)
+    if parsed != ap.background_color:
+        if parsed == "#1e1e2e":
+            errors.append(
+                f"background_color: invalid format {ap.background_color!r}, using default"
+            )
+        else:
+            errors.append(
+                f"background_color: converted {ap.background_color!r} to {parsed}"
+            )
+        ap.background_color = parsed
 
     # Validate types before pruning (non-strings would crash Path.exists())
     config.pinned_apps = _validate_string_list(
@@ -270,6 +343,9 @@ def load_config(path: Path | None = None) -> DockConfig:
         with open(config_path, "rb") as f:
             data = tomllib.load(f)
 
+        # Migrate deprecated keys
+        data = _migrate_legacy_keys(data)
+
         # Convert nested appearance dict
         if "appearance" in data and isinstance(data["appearance"], dict):
             data["appearance"] = AppearanceConfig(**data["appearance"])
@@ -279,7 +355,7 @@ def load_config(path: Path | None = None) -> DockConfig:
         logger.info(f"Loaded config from {config_path}")
         return config
 
-    except (OSError, tomllib.TOMLDecodeError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, tomllib.TOMLDecodeError) as e:
         logger.error(f"Failed to load config: {e}")
         return get_default_config()
 

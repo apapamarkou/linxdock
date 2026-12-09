@@ -203,3 +203,82 @@ def test_validate_zoom_range():
     config = DockConfig(zoom_range=5)
     validated = validate_config(config)
     assert validated.zoom_range == 5  # Max boundary
+
+
+def test_migrate_zoom_scale():
+    """Test that zoom_scale is migrated to zoom_factor."""
+    from linxdock.config import _migrate_legacy_keys
+
+    data = {"zoom_scale": 1.8}
+    migrated = _migrate_legacy_keys(data)
+    assert "zoom_factor" in migrated
+    assert migrated["zoom_factor"] == 1.8
+    assert "zoom_scale" not in migrated
+
+
+def test_migrate_auto_hide_enabled():
+    """Test that auto_hide_enabled is migrated to auto_hide."""
+    from linxdock.config import _migrate_legacy_keys
+
+    data = {"auto_hide_enabled": True}
+    migrated = _migrate_legacy_keys(data)
+    assert "auto_hide" in migrated
+    assert migrated["auto_hide"] is True
+    assert "auto_hide_enabled" not in migrated
+
+
+def test_parse_rgba_color():
+    """Test that _parse_color() handles all supported color formats."""
+    from linxdock.config import _parse_color
+
+    # #rrggbb passes through unchanged
+    assert _parse_color("#1e1e2e") == "#1e1e2e"
+    assert _parse_color("#ff387b") == "#ff387b"
+    assert _parse_color("#AABBCC") == "#AABBCC"
+
+    # #rrggbbaa - alpha stripped, first 6 hex digits returned
+    assert _parse_color("#1e1e2eff") == "#1e1e2e"
+    assert _parse_color("#ff387b80") == "#ff387b"
+
+    # rgba(r, g, b, a) - converted to hex
+    assert _parse_color("rgba(30, 30, 46, 0.9)") == "#1e1e2e"
+    assert _parse_color("rgba(255, 56, 123, 1.0)") == "#ff387b"
+    assert _parse_color("rgba(0, 0, 0, 0)") == "#000000"
+    assert _parse_color("rgba(255, 255, 255, 1)") == "#ffffff"
+
+    # rgb(r, g, b) - converted to hex
+    assert _parse_color("rgb(255, 56, 123)") == "#ff387b"
+    assert _parse_color("rgb(0, 0, 0)") == "#000000"
+    assert _parse_color("rgb(255, 255, 255)") == "#ffffff"
+
+    # invalid inputs return the default "#1e1e2e"
+    assert _parse_color("invalid") == "#1e1e2e"
+    assert _parse_color("") == "#1e1e2e"
+    assert _parse_color("#gg0000") == "#1e1e2e"  # non-hex chars
+    assert _parse_color("#fff") == "#1e1e2e"     # too short
+    assert _parse_color(None) == "#1e1e2e"       # wrong type
+    assert _parse_color(123) == "#1e1e2e"        # wrong type
+
+
+def test_readme_example_config(tmp_path):
+    """Test that the README example config loads successfully."""
+    import tomli_w
+
+    config_dict = {
+        "position": "bottom",
+        "icon_size": 56,
+        "auto_hide": True,
+        "zoom_factor": 1.6,
+        "appearance": {
+            "background_color": "#1e1e2e"
+        },
+    }
+
+    temp_path = tmp_path / "readme_example.toml"
+    with open(temp_path, "wb") as f:
+        tomli_w.dump(config_dict, f)
+
+    config = load_config(temp_path)
+    assert config.icon_size == 56
+    assert config.auto_hide is True
+    assert config.zoom_factor == 1.6

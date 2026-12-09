@@ -44,4 +44,48 @@ Common issues:
 
 Configuration file: `~/.config/linxdock/config.toml`
 
-See [doc/PREFERENCES_SPEC.md](doc/PREFERENCES_SPEC.md) for all options.
+Example configuration:
+
+```toml
+# Dock position: "bottom", "left", or "right"
+position = "bottom"
+
+# Icon size in pixels (32–128)
+icon_size = 48
+
+# Automatically hide the dock when not in use
+auto_hide = false
+auto_hide_delay_ms = 300
+
+# Transparency: 0.0 (invisible) to 1.0 (fully opaque)
+transparency = 0.85
+
+# Hover-zoom effect
+zoom_enabled = true
+zoom_factor = 1.5   # 1.25–1.75
+zoom_range = 3      # number of icons affected (1–5)
+
+# Click a running app's icon to minimize its window
+click_to_minimize = true
+
+# Show app name labels below icons
+show_labels = false
+label_font_size = 11
+
+[appearance]
+# Background color — must be a 6-digit hex value (#rrggbb)
+background_color = "#1e1e2e"
+border_radius = 16
+padding = 8
+icon_spacing = 6
+```
+
+> **Note:** Colors must use `#rrggbb` hex format. `rgba(...)` and other formats are not accepted and will fall back to the default value.
+
+### Environment variables
+
+| Variable | Value | Effect |
+|----------|-------|--------|
+| `LINXDOCK_KB` | `none` | Disables keyboard focus for the dock (prevents the dock from stealing focus from raised windows). Omit this variable to allow on-demand keyboard interactivity. |
+
+See [doc/PREFERENCES_SPEC.md](doc/PREFERENCES_SPEC.md) for the full list of options.
