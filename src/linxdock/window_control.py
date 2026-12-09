@@ -12,6 +12,7 @@ try:
     import Xlib.display
     import Xlib.protocol.event
     import Xlib.X
+
     HAS_XLIB = True
 except ImportError:
     HAS_XLIB = False
@@ -20,6 +21,7 @@ except ImportError:
 # ------------------------------------------------------------------ #
 #  Backend (KWin) delegation
 # ------------------------------------------------------------------ #
+
 
 def _backend_call(name: str, window_id) -> bool:
     if window_backend is None:
@@ -34,6 +36,7 @@ def _backend_call(name: str, window_id) -> bool:
 # ------------------------------------------------------------------ #
 #  X11 helpers
 # ------------------------------------------------------------------ #
+
 
 def _x11_window(window_id):
     display = Xlib.display.Display()
@@ -50,20 +53,28 @@ def activate_window(window_id, timestamp=None) -> bool:
 
     Returns True on success.
     """
-    logger.info(f"activate_window called with window_id={window_id}, timestamp={timestamp}, backend={window_backend is not None}")
-    
+    logger.info(
+        f"activate_window called with window_id={window_id}, timestamp={timestamp}, backend={window_backend is not None}"
+    )
+
     if window_backend is not None:
         try:
-            logger.info(f"activate_window: calling backend.activate({window_id}, {timestamp})")
+            logger.info(
+                f"activate_window: calling backend.activate({window_id}, {timestamp})"
+            )
             result = bool(window_backend.activate(window_id, timestamp=timestamp))
             logger.info(f"activate_window: backend.activate returned {result}")
             return result
         except TypeError:
             # Backend doesn't support timestamp parameter (old code)
-            logger.info("activate_window: backend doesn't support timestamp, trying without it")
+            logger.info(
+                "activate_window: backend doesn't support timestamp, trying without it"
+            )
             try:
                 result = bool(window_backend.activate(window_id))
-                logger.info(f"activate_window: backend.activate (no timestamp) returned {result}")
+                logger.info(
+                    f"activate_window: backend.activate (no timestamp) returned {result}"
+                )
                 return result
             except Exception:
                 logger.exception("window_backend.activate failed")

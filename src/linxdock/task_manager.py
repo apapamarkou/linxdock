@@ -10,6 +10,7 @@ try:
     import Xlib
     import Xlib.display
     import Xlib.X
+
     HAS_XLIB = True
 except ImportError:
     HAS_XLIB = False
@@ -23,6 +24,7 @@ if not HAS_XLIB:
 @dataclass
 class WindowInfo:
     """Information about a running window."""
+
     window_id: int
     title: str
     wm_class: str
@@ -45,6 +47,7 @@ class TaskManager(QThread):
         # Shared .desktop index for window→app matching (same one KWinBackend uses)
         try:
             from .desktop_entry import DesktopIndex
+
             self.desktop_index = DesktopIndex()
         except (ImportError, ValueError, OSError) as e:
             logger.warning(f"DesktopIndex unavailable: {e}")
@@ -92,8 +95,10 @@ class TaskManager(QThread):
 
         # Get _NET_CLIENT_LIST
         try:
-            client_list_atom = self.display.intern_atom('_NET_CLIENT_LIST')
-            client_list = root.get_full_property(client_list_atom, Xlib.X.AnyPropertyType)
+            client_list_atom = self.display.intern_atom("_NET_CLIENT_LIST")
+            client_list = root.get_full_property(
+                client_list_atom, Xlib.X.AnyPropertyType
+            )
 
             if not client_list:
                 return []
@@ -101,7 +106,7 @@ class TaskManager(QThread):
             windows = []
             for window_id in client_list.value:
                 try:
-                    window = self.display.create_resource_object('window', window_id)
+                    window = self.display.create_resource_object("window", window_id)
 
                     # Get WM_CLASS (instance, class)
                     instance, cls = self.get_window_class(window)
@@ -116,13 +121,15 @@ class TaskManager(QThread):
                     # Read _NET_WM_ALLOWED_ACTIONS to skip dock/panel-type windows
                     # (kept simple: any normal client with a class counts)
 
-                    windows.append(WindowInfo(
-                        window_id=window_id,
-                        title=title,
-                        wm_class=cls,
-                        wm_instance=instance,
-                        desktop_path=None  # Will match later
-                    ))
+                    windows.append(
+                        WindowInfo(
+                            window_id=window_id,
+                            title=title,
+                            wm_class=cls,
+                            wm_instance=instance,
+                            desktop_path=None,  # Will match later
+                        )
+                    )
                 except (Xlib.error.XError, AttributeError) as e:
                     logger.debug(f"Failed to get window info for {window_id}: {e}")
                     continue
@@ -154,10 +161,10 @@ class TaskManager(QThread):
         """Get window title (_NET_WM_NAME or WM_NAME)."""
         try:
             # Try _NET_WM_NAME first (UTF-8)
-            net_wm_name_atom = window.display.intern_atom('_NET_WM_NAME')
+            net_wm_name_atom = window.display.intern_atom("_NET_WM_NAME")
             prop = window.get_full_property(net_wm_name_atom, Xlib.X.AnyPropertyType)
             if prop:
-                return prop.value.decode('utf-8')
+                return prop.value.decode("utf-8")
         except (Xlib.error.XError, UnicodeDecodeError, AttributeError):
             pass
 
@@ -171,7 +178,9 @@ class TaskManager(QThread):
 
         return ""
 
-    def group_windows_by_app(self, windows: list[WindowInfo]) -> dict[str, list[tuple[int, str]]]:
+    def group_windows_by_app(
+        self, windows: list[WindowInfo]
+    ) -> dict[str, list[tuple[int, str]]]:
         """Group windows by desktop app using the DesktopIndex.
 
         Matching falls back to a small hard-coded map when the index is
@@ -199,10 +208,9 @@ class TaskManager(QThread):
                     logger.debug(f"DesktopIndex.match failed: {e}")
 
             if not desktop_path:
-                desktop_path = (
-                    _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_class)
-                    or _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_instance)
-                )
+                desktop_path = _FALLBACK_CLASS_TO_DESKTOP.get(
+                    window.wm_class
+                ) or _FALLBACK_CLASS_TO_DESKTOP.get(window.wm_instance)
 
             if desktop_path and Path(desktop_path).exists():
                 if desktop_path not in apps:
@@ -214,14 +222,14 @@ class TaskManager(QThread):
 
 # Minimal fallback used only when the DesktopIndex cannot be built
 _FALLBACK_CLASS_TO_DESKTOP = {
-    'firefox': '/usr/share/applications/firefox.desktop',
-    'Firefox': '/usr/share/applications/firefox.desktop',
-    'Google-chrome': '/usr/share/applications/google-chrome.desktop',
-    'Chromium': '/usr/share/applications/chromium.desktop',
-    'Nautilus': '/usr/share/applications/org.gnome.Nautilus.desktop',
-    'org.gnome.Nautilus': '/usr/share/applications/org.gnome.Nautilus.desktop',
-    'Gnome-terminal': '/usr/share/applications/org.gnome.Terminal.desktop',
-    'gnome-terminal-server': '/usr/share/applications/org.gnome.Terminal.desktop',
-    'code': '/usr/share/applications/code.desktop',
-    'Code': '/usr/share/applications/code.desktop',
+    "firefox": "/usr/share/applications/firefox.desktop",
+    "Firefox": "/usr/share/applications/firefox.desktop",
+    "Google-chrome": "/usr/share/applications/google-chrome.desktop",
+    "Chromium": "/usr/share/applications/chromium.desktop",
+    "Nautilus": "/usr/share/applications/org.gnome.Nautilus.desktop",
+    "org.gnome.Nautilus": "/usr/share/applications/org.gnome.Nautilus.desktop",
+    "Gnome-terminal": "/usr/share/applications/org.gnome.Terminal.desktop",
+    "gnome-terminal-server": "/usr/share/applications/org.gnome.Terminal.desktop",
+    "code": "/usr/share/applications/code.desktop",
+    "Code": "/usr/share/applications/code.desktop",
 }

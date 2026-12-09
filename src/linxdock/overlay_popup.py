@@ -32,8 +32,15 @@ class OverlayPopup(QWidget):
 
     closed = pyqtSignal()
 
-    def __init__(self, content: QWidget, anchor_global: QPoint, screen, placement: str,
-                 is_preview: bool = False, dock_window=None):
+    def __init__(
+        self,
+        content: QWidget,
+        anchor_global: QPoint,
+        screen,
+        placement: str,
+        is_preview: bool = False,
+        dock_window=None,
+    ):
         global _current_popup
         # Only evict the existing popup when this is a non-preview (menu/chooser).
         # Preview popups are display-only overlays owned by their AppIcon; closing
@@ -66,7 +73,9 @@ class OverlayPopup(QWidget):
             hint = content.sizeHint()
             cw, ch = hint.width(), hint.height()
             content.resize(cw, ch)
-            logger.warning("OverlayPopup: adjustSize() returned 0x0, using sizeHint %dx%d", cw, ch)
+            logger.warning(
+                "OverlayPopup: adjustSize() returned 0x0, using sizeHint %dx%d", cw, ch
+            )
         ax = anchor_global.x()
         ay = anchor_global.y()
 
@@ -92,7 +101,11 @@ class OverlayPopup(QWidget):
 
         logger.info(
             "OverlayPopup: anchor=%s screen=%s content=%s final=(%d,%d)",
-            anchor_global, screen_size, content.size(), x, y,
+            anchor_global,
+            screen_size,
+            content.size(),
+            x,
+            y,
         )
 
         if is_preview:
@@ -105,17 +118,20 @@ class OverlayPopup(QWidget):
         # Apply layer-shell overlay
         self.winId()
         from .layer_shell import apply_overlay
+
         ok = apply_overlay(self.windowHandle())
         if not ok:
-            logger.warning("apply_overlay failed; falling back to plain top-level widget")
-            self.setWindowFlags(
-                Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+            logger.warning(
+                "apply_overlay failed; falling back to plain top-level widget"
             )
+            self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool)
 
         if not is_preview:
             _current_popup = self
         self.show()
-        logger.info("overlay popup: shown via %s", "overlay" if ok else "native fallback")
+        logger.info(
+            "overlay popup: shown via %s", "overlay" if ok else "native fallback"
+        )
 
     def paintEvent(self, event):
         p = QPainter(self)

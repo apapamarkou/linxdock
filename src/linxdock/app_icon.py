@@ -1,10 +1,8 @@
 """App icon widget."""
 
 import logging
-import os
 import shlex
 import subprocess
-from subprocess import SubprocessError
 
 from PyQt6.QtCore import QMimeData, QPropertyAnimation, QSize, Qt, pyqtProperty
 from PyQt6.QtGui import QDrag
@@ -42,6 +40,7 @@ class AppIcon(QWidget):
         # Window preview state
         self._preview_visible = False
         from PyQt6.QtCore import QTimer
+
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.show_preview)
@@ -157,9 +156,22 @@ class AppIcon(QWidget):
 
         # Last-resort: strip field codes and exec directly
         exec_cmd = self.app_entry.exec_cmd
-        for code in ['%f', '%F', '%u', '%U', '%d', '%D', '%n', '%N', '%i', '%c', '%k', '%v']:
-            exec_cmd = exec_cmd.replace(f' {code}', '')
-            exec_cmd = exec_cmd.replace(code, '')
+        for code in [
+            "%f",
+            "%F",
+            "%u",
+            "%U",
+            "%d",
+            "%D",
+            "%n",
+            "%N",
+            "%i",
+            "%c",
+            "%k",
+            "%v",
+        ]:
+            exec_cmd = exec_cmd.replace(f" {code}", "")
+            exec_cmd = exec_cmd.replace(code, "")
 
         try:
             args = shlex.split(exec_cmd)
@@ -170,7 +182,7 @@ class AppIcon(QWidget):
                 stderr=subprocess.DEVNULL,
             )
             logger.info(f"Launched via fallback: {args[0]}")
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError) as e:
             logger.error(f"Fallback launch failed: {e}")
 
     def start_bounce(self):
@@ -227,14 +239,18 @@ class AppIcon(QWidget):
 
         wids = list(self.app_entry.window_ids)
         if not wids:
-            logger.warning(f"activate_or_minimize: no window IDs for {self.app_entry.name}")
+            logger.warning(
+                f"activate_or_minimize: no window IDs for {self.app_entry.name}"
+            )
             return
 
-        logger.info(f"activate_or_minimize: {self.app_entry.name} has {len(wids)} windows: {wids}")
-        
+        logger.info(
+            f"activate_or_minimize: {self.app_entry.name} has {len(wids)} windows: {wids}"
+        )
+
         active = window_control.get_active_window_id()
         logger.info(f"activate_or_minimize: active window is {active}")
-        
+
         if (
             self.config.click_to_minimize
             and active is not None
@@ -253,16 +269,19 @@ class AppIcon(QWidget):
                 logger.info(f"activate_or_minimize: cycling to next window {target}")
             except ValueError:
                 pass
-        
+
         logger.info(f"activate_or_minimize: calling activate_window({target})")
         window_control.activate_window(target)
 
     def close_all_windows(self):
         """Close every window of this app."""
         from . import window_control
+
         for wid in self.app_entry.window_ids:
             window_control.close_window(wid)
-        logger.info(f"Closed {len(self.app_entry.window_ids)} windows of {self.app_entry.name}")
+        logger.info(
+            f"Closed {len(self.app_entry.window_ids)} windows of {self.app_entry.name}"
+        )
 
     # ------------------------------------------------------------------ #
     #  Window preview
@@ -300,11 +319,14 @@ class AppIcon(QWidget):
         # still over this icon and hide the preview if it isn't.
         from PyQt6.QtCore import QPoint, QRect
         from PyQt6.QtGui import QCursor
+
         global_cursor = QCursor.pos()
         icon_global_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
         if not icon_global_rect.contains(global_cursor):
-            logger.info("preview grace ended and cursor is gone — hiding preview for %s",
-                        self.app_entry.name)
+            logger.info(
+                "preview grace ended and cursor is gone — hiding preview for %s",
+                self.app_entry.name,
+            )
             self.preview_timer.stop()
             self.hide_preview()
 
@@ -370,7 +392,7 @@ class AppIcon(QWidget):
             and dock is not None
             and dock._drag_left_dock_path == self.app_entry.desktop_path
         ):
-            dock._drag_left_dock_path = None   # consume
+            dock._drag_left_dock_path = None  # consume
             self._handle_drag_outside_dock()
 
     def _handle_drag_outside_dock(self):
@@ -427,11 +449,17 @@ class AppIcon(QWidget):
         # Start preview timer if app is running and no preview is already visible
         if self.app_entry.is_running and self.app_entry.window_ids:
             if not self._preview_visible and not self.preview_timer.isActive():
-                logger.info("enterEvent: starting preview_timer for %s", self.app_entry.name)
+                logger.info(
+                    "enterEvent: starting preview_timer for %s", self.app_entry.name
+                )
                 self.preview_timer.start(500)  # 500ms delay
             else:
-                logger.info("enterEvent: skipping timer start for %s (visible=%s, timer_active=%s)",
-                            self.app_entry.name, self._preview_visible, self.preview_timer.isActive())
+                logger.info(
+                    "enterEvent: skipping timer start for %s (visible=%s, timer_active=%s)",
+                    self.app_entry.name,
+                    self._preview_visible,
+                    self.preview_timer.isActive(),
+                )
 
     def leaveEvent(self, event):
         """Handle mouse leave to reset zoom and hide preview."""
@@ -441,7 +469,10 @@ class AppIcon(QWidget):
         # a preview — the Wayland compositor shifts the dock surface when the
         # overlay window appears, which causes a spurious genuine-looking leave.
         if self._in_preview_grace:
-            logger.info("leaveEvent: inside grace period, suppressing for %s", self.app_entry.name)
+            logger.info(
+                "leaveEvent: inside grace period, suppressing for %s",
+                self.app_entry.name,
+            )
             return
 
         # If the cursor is still physically over this icon the leave was synthetic —
@@ -451,10 +482,13 @@ class AppIcon(QWidget):
         # enter fires → popup opens → …
         from PyQt6.QtCore import QPoint, QRect
         from PyQt6.QtGui import QCursor
+
         global_cursor = QCursor.pos()
         icon_global_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
         if icon_global_rect.contains(global_cursor):
-            logger.info("leaveEvent: cursor still over icon, treating as synthetic leave — ignoring")
+            logger.info(
+                "leaveEvent: cursor still over icon, treating as synthetic leave — ignoring"
+            )
             return  # cursor is still over us; ignore this synthetic leave
 
         logger.info("leaveEvent: genuine leave for %s", self.app_entry.name)

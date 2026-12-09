@@ -40,9 +40,9 @@ logger = logging.getLogger(__name__)
 # Slide-up / slide-down animations (used by all folder popup views)
 # ---------------------------------------------------------------------------
 
-_POPUP_SHOW_MS = 520   # ms for the open slide-up  (slower "rising" feel)
-_POPUP_HIDE_MS = 420   # ms for the close slide-down (slower "swallowed" feel)
-_POPUP_SLIDE_PX = 40   # px the popup travels during open/close
+_POPUP_SHOW_MS = 520  # ms for the open slide-up  (slower "rising" feel)
+_POPUP_HIDE_MS = 420  # ms for the close slide-down (slower "swallowed" feel)
+_POPUP_SLIDE_PX = 40  # px the popup travels during open/close
 
 
 def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
@@ -68,7 +68,7 @@ def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
 
     # Position slide (start _POPUP_SLIDE_PX px lower than final position)
     start_pos = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
-    end_pos   = widget.pos()
+    end_pos = widget.pos()
 
     slide = QPropertyAnimation(widget, b"pos", widget)
     slide.setDuration(duration)
@@ -106,7 +106,7 @@ def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HID
     fade.setEndValue(0.0)
     fade.setEasingCurve(QEasingCurve.Type.InQuart)
 
-    end_pos   = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
+    end_pos = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
     start_pos = widget.pos()
 
     slide = QPropertyAnimation(widget, b"pos", widget)
@@ -123,8 +123,9 @@ def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HID
     group.start()
 
 
-
-def _drag_file_from_overlay(source_widget: QWidget, file_path: Path, pixmap) -> Qt.DropAction:
+def _drag_file_from_overlay(
+    source_widget: QWidget, file_path: Path, pixmap
+) -> Qt.DropAction:
     """Start a file URI drag from inside a folder popup (which may be an OverlayPopup).
 
     Strategy: start the drag while the overlay surface is still alive (so the
@@ -213,7 +214,10 @@ class AppTile(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if not (event.buttons() & Qt.MouseButton.LeftButton) or not self._drag_start_pos:
+        if (
+            not (event.buttons() & Qt.MouseButton.LeftButton)
+            or not self._drag_start_pos
+        ):
             return
         if (event.pos() - self._drag_start_pos).manhattanLength() < 8:
             return
@@ -232,6 +236,7 @@ class AppTile(QWidget):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             from .context_menu import launch_action_cmd
+
             if self.app_entry.exec_cmd:
                 launch_action_cmd(self.app_entry.exec_cmd)
                 logger.info(f"Launched {self.app_entry.name} from folder")
@@ -253,8 +258,12 @@ class AppTile(QWidget):
         if len(name) > 10:
             name = name[:9] + "…"
         painter.drawText(
-            0, size + 2, self.width(), 16,
-            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, name,
+            0,
+            size + 2,
+            self.width(),
+            16,
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+            name,
         )
 
 
@@ -292,6 +301,7 @@ class FolderIcon(QWidget):
 
     def _add_app_to_folder(self):
         from .app_chooser import choose_application
+
         dock_bar = self._dock_bar()
         if dock_bar is None:
             return
@@ -300,6 +310,7 @@ class FolderIcon(QWidget):
             exclude.update(children)
 
         from .layer_shell import layer_shell_active
+
         if layer_shell_active():
             # In-process dialogs open fullscreen under layer-shell; use a
             # clean child process instead.
@@ -314,8 +325,9 @@ class FolderIcon(QWidget):
                 self.children = dock_bar.config.pinned_folders[self.name]
                 logger.info(f"Added {path} to folder '{self.name}'")
 
-            spawn_dialog("appchooser", [json.dumps(sorted(exclude))],
-                        on_result=_add_result)
+            spawn_dialog(
+                "appchooser", [json.dumps(sorted(exclude))], on_result=_add_result
+            )
             return
 
         path = choose_application(self.window(), exclude)
@@ -367,9 +379,11 @@ class FolderIcon(QWidget):
     def dropEvent(self, event):
         mime = event.mimeData()
         desktop_path = None
-        for fmt in ("application/x-linxdock-reorder",
-                    "application/x-linxdock-pin",
-                    "application/x-linxpad-desktop-path"):
+        for fmt in (
+            "application/x-linxdock-reorder",
+            "application/x-linxdock-pin",
+            "application/x-linxpad-desktop-path",
+        ):
             if mime.hasFormat(fmt):
                 desktop_path = bytes(mime.data(fmt)).decode("utf-8")
                 break
@@ -394,21 +408,27 @@ class FolderIcon(QWidget):
             self.toggle_popup()
         elif event.button() == Qt.MouseButton.RightButton:
             from .layer_shell import layer_shell_active
+
             if layer_shell_active():
                 from .context_menu import _show_overlay_menu
+
                 items = [
                     ("Open Folder", self.show_popup, True),
                     ("Add App to Folder...", self._add_app_to_folder, True),
                     ("Remove Folder", self._remove_folder, True),
                 ]
                 dock_window = self.window()
-                anchor = dock_window.local_to_screen(self.mapTo(dock_window, self.rect().center()))
+                anchor = dock_window.local_to_screen(
+                    self.mapTo(dock_window, self.rect().center())
+                )
                 _show_overlay_menu(items, anchor, self, dock_window=dock_window)
                 logger.info("overlay popup: folder context menu")
             else:
                 logger.info("native popup: folder context menu")
                 menu = QMenu(self)
-                menu.addAction(QIcon.fromTheme("folder-open"), "Open Folder", self.show_popup)
+                menu.addAction(
+                    QIcon.fromTheme("folder-open"), "Open Folder", self.show_popup
+                )
                 menu.addAction(
                     QIcon.fromTheme("list-add"),
                     "Add App to Folder...",
@@ -444,13 +464,18 @@ class FolderIcon(QWidget):
         content = FolderPopup(self, apps, self.config)
 
         from .layer_shell import layer_shell_active
+
         if layer_shell_active():
             from .overlay_popup import OverlayPopup
+
             dock_window = self.window()
-            anchor = dock_window.local_to_screen(self.mapTo(dock_window, self.rect().center()))
+            anchor = dock_window.local_to_screen(
+                self.mapTo(dock_window, self.rect().center())
+            )
             screen = self.screen()
-            self.popup = OverlayPopup(content, anchor, screen, placement="above",
-                                      dock_window=dock_window)
+            self.popup = OverlayPopup(
+                content, anchor, screen, placement="above", dock_window=dock_window
+            )
             self.popup.closed.connect(lambda: setattr(self, "popup", None))
             _animate_popup_show(content)
             logger.info(f"overlay popup: folder '{self.name}' with {len(apps)} apps")
@@ -473,7 +498,7 @@ class FolderIcon(QWidget):
             return
         popup_ref = self.popup
         content = getattr(popup_ref, "_content", None) or popup_ref
-        self.popup = None   # prevent re-entry
+        self.popup = None  # prevent re-entry
 
         def _do_close():
             try:
@@ -524,8 +549,10 @@ class FolderPopup(QWidget):
                 scroll.setWidgetResizable(True)
                 scroll.setWidget(grid_host)
                 scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-                scroll.setFixedSize(4 * (self.config.icon_size + 28) + 24,
-                                    5 * (self.config.icon_size + 40))
+                scroll.setFixedSize(
+                    4 * (self.config.icon_size + 28) + 24,
+                    5 * (self.config.icon_size + 40),
+                )
                 outer.addWidget(scroll)
             else:
                 outer.addWidget(grid_host)
@@ -555,11 +582,11 @@ class FolderPopup(QWidget):
 #  Home-directory folder (macOS-style "fan / grid / list" dock folder)        #
 # ─────────────────────────────────────────────────────────────────────────── #
 
-_MAX_FILES = 10         # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
-_MAX_FAN_FILES = 9     # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
-_GRID_MAX_COLS = 5     # grid is at most 5 columns
-_GRID_MAX_ROWS = 5     # grid is at most 5 rows (24 items + 1 arrow = 5×5)
-_ICON_PROVIDER = None   # lazy singleton so we don't pay the cost at import time
+_MAX_FILES = 10  # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
+_MAX_FAN_FILES = 9  # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
+_GRID_MAX_COLS = 5  # grid is at most 5 columns
+_GRID_MAX_ROWS = 5  # grid is at most 5 rows (24 items + 1 arrow = 5×5)
+_ICON_PROVIDER = None  # lazy singleton so we don't pay the cost at import time
 
 
 def _file_icon_provider() -> QFileIconProvider:
@@ -569,7 +596,9 @@ def _file_icon_provider() -> QFileIconProvider:
     return _ICON_PROVIDER
 
 
-def _recent_files(folder_path: str, n: int = _GRID_MAX_COLS * _GRID_MAX_ROWS) -> list[Path]:
+def _recent_files(
+    folder_path: str, n: int = _GRID_MAX_COLS * _GRID_MAX_ROWS
+) -> list[Path]:
     """Return up to *n* regular files from *folder_path*, newest first."""
     try:
         p = Path(folder_path)
@@ -578,13 +607,13 @@ def _recent_files(folder_path: str, n: int = _GRID_MAX_COLS * _GRID_MAX_ROWS) ->
         entries = []
         for child in p.iterdir():
             if child.name.startswith("."):
-                continue          # skip hidden files
+                continue  # skip hidden files
             if child.is_file():
                 try:
                     entries.append((child.stat().st_mtime, child))
                 except OSError:
                     pass
-        entries.sort(reverse=True)        # newest first
+        entries.sort(reverse=True)  # newest first
         return [child for _, child in entries[:n]]
     except OSError:
         return []
@@ -600,6 +629,7 @@ def _open_path(path: str):
 
 
 # ---- Open-folder arrow tile ------------------------------------------------
+
 
 class _OpenFolderArrowTile(QWidget):
     """Arrow tile placed at the top-left of the grid / top of the list.
@@ -665,8 +695,14 @@ class _OpenFolderArrowTile(QWidget):
         p.setFont(f2)
         folder_name = Path(self._folder_path).name or self._folder_path
         label = folder_name if len(folder_name) <= 10 else folder_name[:9] + "…"
-        p.drawText(0, s + 4, self.width(), 18,
-                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, label)
+        p.drawText(
+            0,
+            s + 4,
+            self.width(),
+            18,
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+            label,
+        )
         p.end()
 
 
@@ -675,7 +711,9 @@ class _OpenFolderArrowRow(QWidget):
 
     _ROW_H = 48
 
-    def __init__(self, folder_path: str, icon_size: int = 32, on_open=None, parent=None):
+    def __init__(
+        self, folder_path: str, icon_size: int = 32, on_open=None, parent=None
+    ):
         super().__init__(parent)
         self._folder_path = folder_path
         self._on_open = on_open
@@ -741,12 +779,19 @@ class _OpenFolderArrowRow(QWidget):
             while len(name) > 1 and fm.horizontalAdvance(name + "…") > max_w:
                 name = name[:-1]
             name += "…"
-        p.drawText(s + 14, 0, self.width() - s - 18, self._ROW_H,
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+        p.drawText(
+            s + 14,
+            0,
+            self.width() - s - 18,
+            self._ROW_H,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            name,
+        )
         p.end()
 
 
 # ---- File tile for the popup ------------------------------------------------
+
 
 class _FileTile(QWidget):
     """A single file item — painted as icon + truncated filename."""
@@ -758,6 +803,7 @@ class _FileTile(QWidget):
         self._on_open = on_open
         self._drag_start_pos = None
         from PyQt6.QtCore import QFileInfo
+
         ico = _file_icon_provider().icon(QFileInfo(str(file_path)))
         self._pixmap = ico.pixmap(QSize(tile_size, tile_size))
         self.setFixedSize(tile_size + 12, tile_size + 26)
@@ -771,7 +817,10 @@ class _FileTile(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if not (event.buttons() & Qt.MouseButton.LeftButton) or not self._drag_start_pos:
+        if (
+            not (event.buttons() & Qt.MouseButton.LeftButton)
+            or not self._drag_start_pos
+        ):
             return
         if (event.pos() - self._drag_start_pos).manhattanLength() < 8:
             return
@@ -800,12 +849,19 @@ class _FileTile(QWidget):
         f = p.font()
         f.setPixelSize(11)
         p.setFont(f)
-        p.drawText(0, s + 4, self.width(), 18,
-                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, name)
+        p.drawText(
+            0,
+            s + 4,
+            self.width(),
+            18,
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+            name,
+        )
         p.end()
 
 
 # ---- File row for list / accordion view ------------------------------------
+
 
 class _FileRow(QWidget):
     """A file shown as a horizontal row: small icon + name."""
@@ -818,6 +874,7 @@ class _FileRow(QWidget):
         self._on_open = on_open
         self._drag_start_pos = None
         from PyQt6.QtCore import QFileInfo
+
         ico = _file_icon_provider().icon(QFileInfo(str(file_path)))
         self._pixmap = ico.pixmap(QSize(icon_size, icon_size))
         self._icon_size = icon_size
@@ -834,7 +891,10 @@ class _FileRow(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if not (event.buttons() & Qt.MouseButton.LeftButton) or not self._drag_start_pos:
+        if (
+            not (event.buttons() & Qt.MouseButton.LeftButton)
+            or not self._drag_start_pos
+        ):
             return
         if (event.pos() - self._drag_start_pos).manhattanLength() < 8:
             return
@@ -866,8 +926,14 @@ class _FileRow(QWidget):
             while len(name) > 1 and fm.horizontalAdvance(name + "…") > max_w:
                 name = name[:-1]
             name += "…"
-        p.drawText(s + 14, 0, self.width() - s - 18, self._ROW_H,
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+        p.drawText(
+            s + 14,
+            0,
+            self.width() - s - 18,
+            self._ROW_H,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            name,
+        )
         p.end()
 
     def enterEvent(self, event):
@@ -900,11 +966,11 @@ class _FileRow(QWidget):
 #   • The topmost row is an "Open in Finder" header with a circular arrow icon.
 #   • Items are ordered newest at the bottom, oldest at the top (above header).
 
-_FAN_H_GAP       = 6      # px gap between rows
-_FAN_LABEL_PAD_H = 14     # horizontal padding inside label pill
-_FAN_LABEL_MAX_W = 220    # max label pill width (longer names get truncated with …)
-_FAN_ICON_GAP    = 6      # gap between label pill right edge and icon left edge
-_FAN_HEADER_BTN  = 36     # size of the "Open in Finder" circular button
+_FAN_H_GAP = 6  # px gap between rows
+_FAN_LABEL_PAD_H = 14  # horizontal padding inside label pill
+_FAN_LABEL_MAX_W = 220  # max label pill width (longer names get truncated with …)
+_FAN_ICON_GAP = 6  # gap between label pill right edge and icon left edge
+_FAN_HEADER_BTN = 36  # size of the "Open in Finder" circular button
 
 
 class _LabelPill(QWidget):
@@ -916,9 +982,10 @@ class _LabelPill(QWidget):
     def __init__(self, text: str, pill_h: int, on_click=None, parent=None):
         super().__init__(parent)
         self._on_click = on_click
-        self._hovered  = False
+        self._hovered = False
 
         from PyQt6.QtGui import QFont, QFontMetrics
+
         f = QFont()
         f.setPixelSize(13)
         fm = QFontMetrics(f)
@@ -978,9 +1045,14 @@ class _LabelPill(QWidget):
         f = p.font()
         f.setPixelSize(13)
         p.setFont(f)
-        p.drawText(0, 0, w, h,
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter,
-                   self._text)
+        p.drawText(
+            0,
+            0,
+            w,
+            h,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter,
+            self._text,
+        )
         p.end()
 
 
@@ -989,11 +1061,12 @@ class _IconWidget(QWidget):
 
     def __init__(self, file_path: Path, icon_size: int, on_click=None, parent=None):
         super().__init__(parent)
-        self._path     = file_path
+        self._path = file_path
         self._on_click = on_click
-        self._hovered  = False
+        self._hovered = False
 
         from PyQt6.QtCore import QFileInfo
+
         ico = _file_icon_provider().icon(QFileInfo(str(file_path)))
         self._pixmap = ico.pixmap(QSize(icon_size, icon_size))
 
@@ -1034,7 +1107,7 @@ class _OpenFinderBtn(QWidget):
     def __init__(self, size: int, on_click=None, parent=None):
         super().__init__(parent)
         self._on_click = on_click
-        self._hovered  = False
+        self._hovered = False
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1093,31 +1166,37 @@ class _ArcFanWidget(QWidget):
     """
 
     # Perspective / curve tuning  ------------------------------------------------
-    _SCALE_BOTTOM  = 1.00   # scale at i=0 (bottom)
-    _SCALE_TOP     = 0.78   # scale at topmost file row
-    _SHIFT_MAX     = 30     # px RIGHTWARD shift of icon column at topmost row
-    _ROT_MAX_DEG   = 6.0    # max CCW rotation of label pill at topmost file row
+    _SCALE_BOTTOM = 1.00  # scale at i=0 (bottom)
+    _SCALE_TOP = 0.78  # scale at topmost file row
+    _SHIFT_MAX = 30  # px RIGHTWARD shift of icon column at topmost row
+    _ROT_MAX_DEG = 6.0  # max CCW rotation of label pill at topmost file row
     # ---------------------------------------------------------------------------
 
-    def __init__(self, files: list[Path], icon_size: int,
-                 folder_name: str, on_open_folder=None, on_open_file=None,
-                 parent=None):
+    def __init__(
+        self,
+        files: list[Path],
+        icon_size: int,
+        folder_name: str,
+        on_open_folder=None,
+        on_open_file=None,
+        parent=None,
+    ):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setMouseTracking(True)
 
-        self._files          = files
+        self._files = files
         self._base_icon_size = icon_size
-        self._folder_name    = folder_name
+        self._folder_name = folder_name
         self._on_open_folder = on_open_folder
-        self._on_open_file   = on_open_file
-        self._hovered_row    = -1   # -1=none, 0..n-1=file, n=header
+        self._on_open_file = on_open_file
+        self._hovered_row = -1  # -1=none, 0..n-1=file, n=header
         self._drag_start_pos = None
-        self._drag_row_idx   = -1
+        self._drag_row_idx = -1
 
         self.icon_right_offset = 0
-        self._rows: list[dict] = []   # precomputed per-row geometry
+        self._rows: list[dict] = []  # precomputed per-row geometry
         self._precompute()
 
     # ── geometry ────────────────────────────────────────────────────────────
@@ -1134,15 +1213,15 @@ class _ArcFanWidget(QWidget):
     def _row_x_shift(self, i: int) -> int:
         """How many px left of the base icon column this row is shifted."""
         t = self._t(i)
-        return int(self._SHIFT_MAX * t * t)   # quadratic ease-in
+        return int(self._SHIFT_MAX * t * t)  # quadratic ease-in
 
     def _precompute(self):
         """Work out canvas size and store per-row geometry."""
         from PyQt6.QtGui import QFont, QFontMetrics
 
-        base_s  = self._base_icon_size
-        base_rh = max(36, base_s + 8)   # row height at scale=1
-        gap     = _FAN_H_GAP
+        base_s = self._base_icon_size
+        base_rh = max(36, base_s + 8)  # row height at scale=1
+        gap = _FAN_H_GAP
 
         fm_font = QFont()
         fm_font.setPixelSize(13)
@@ -1156,7 +1235,7 @@ class _ArcFanWidget(QWidget):
             return text + "…"
 
         n_files = len(self._files)
-        n_files + 1   # +1 header
+        n_files + 1  # +1 header
 
         # Base icon column right edge at bottom (i=0, shift=0, full scale)
         base_icon_right = _FAN_LABEL_MAX_W + _FAN_ICON_GAP + base_s
@@ -1176,7 +1255,7 @@ class _ArcFanWidget(QWidget):
             fp = self._files[i]
             sc = self._row_scale(i)
             rh = int(base_rh * sc)
-            s  = int(base_s * sc)
+            s = int(base_s * sc)
             shift = self._row_x_shift(i)
 
             # Icon left edge: shifts RIGHT going up (t² ease-in).
@@ -1194,41 +1273,45 @@ class _ArcFanWidget(QWidget):
 
             rot_deg = self._ROT_MAX_DEG * self._t(i)
 
-            rows_tmp.append({
-                "type":       "file",
-                "path":       fp,
-                "scale":      sc,
-                "row_h":      rh,
-                "icon_s":     s,
-                "shift":      shift,
-                "icon_left":  icon_left,
-                "label_text": label_text,
-                "label_w":    lw,
-                "rot_deg":    rot_deg,
-                "y":          0,   # filled below
-            })
+            rows_tmp.append(
+                {
+                    "type": "file",
+                    "path": fp,
+                    "scale": sc,
+                    "row_h": rh,
+                    "icon_s": s,
+                    "shift": shift,
+                    "icon_left": icon_left,
+                    "label_text": label_text,
+                    "label_w": lw,
+                    "rot_deg": rot_deg,
+                    "y": 0,  # filled below
+                }
+            )
 
         # Header row
         h_text = f"Open in {self._folder_name or 'Folder'}"
         h_text_disp = _truncate(h_text, _FAN_LABEL_MAX_W - _FAN_LABEL_PAD_H * 2)
-        h_sc  = self._SCALE_TOP * 0.95
-        h_rh  = int(base_rh * h_sc)
-        h_s   = _FAN_HEADER_BTN
-        h_lw  = int(fm.horizontalAdvance(h_text_disp)) + _FAN_LABEL_PAD_H * 2
-        h_lw  = min(h_lw, _FAN_LABEL_MAX_W)
-        rows_tmp.append({
-            "type":       "header",
-            "path":       None,
-            "scale":      h_sc,
-            "row_h":      h_rh,
-            "icon_s":     h_s,
-            "shift":      0,
-            "icon_left":  base_icon_right - h_s + self._SHIFT_MAX,
-            "label_text": h_text_disp,
-            "label_w":    h_lw,
-            "rot_deg":    self._ROT_MAX_DEG * 1.1,
-            "y":          0,
-        })
+        h_sc = self._SCALE_TOP * 0.95
+        h_rh = int(base_rh * h_sc)
+        h_s = _FAN_HEADER_BTN
+        h_lw = int(fm.horizontalAdvance(h_text_disp)) + _FAN_LABEL_PAD_H * 2
+        h_lw = min(h_lw, _FAN_LABEL_MAX_W)
+        rows_tmp.append(
+            {
+                "type": "header",
+                "path": None,
+                "scale": h_sc,
+                "row_h": h_rh,
+                "icon_s": h_s,
+                "shift": 0,
+                "icon_left": base_icon_right - h_s + self._SHIFT_MAX,
+                "label_text": h_text_disp,
+                "label_w": h_lw,
+                "rot_deg": self._ROT_MAX_DEG * 1.1,
+                "y": 0,
+            }
+        )
 
         # Assign y positions (bottom-to-top: row 0 at bottom)
         total_h = gap
@@ -1236,12 +1319,12 @@ class _ArcFanWidget(QWidget):
             total_h += row["row_h"] + gap
 
         y = gap
-        for row in reversed(rows_tmp):   # top row gets smallest y
+        for row in reversed(rows_tmp):  # top row gets smallest y
             row["y"] = y
             y += row["row_h"] + gap
 
         # Store with index 0 = bottom (file rows in original order, header last)
-        self._rows = rows_tmp   # index 0=bottom file, -1=header
+        self._rows = rows_tmp  # index 0=bottom file, -1=header
 
         self.setFixedSize(canvas_w, total_h)
 
@@ -1253,19 +1336,19 @@ class _ArcFanWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
         for idx, row in enumerate(self._rows):
-            hovered = (idx == self._hovered_row)
+            hovered = idx == self._hovered_row
             self._paint_row(p, row, hovered)
 
         p.end()
 
     def _paint_row(self, p: QPainter, row: dict, hovered: bool):
-        y     = row["y"]
-        rh    = row["row_h"]
-        s     = row["icon_s"]
-        lw    = row["label_w"]
-        rot   = row["rot_deg"]
+        y = row["y"]
+        rh = row["row_h"]
+        s = row["icon_s"]
+        lw = row["label_w"]
+        rot = row["rot_deg"]
         row["scale"]
-        il    = row["icon_left"]
+        il = row["icon_left"]
         label = row["label_text"]
         is_hdr = row["type"] == "header"
 
@@ -1273,7 +1356,7 @@ class _ArcFanWidget(QWidget):
 
         # ── Label pill ──────────────────────────────────────────────────────
         # Fixed pill height (not scaled) so labels stay readable at top rows.
-        pill_h  = 32
+        pill_h = 32
         pill_rx = il - _FAN_ICON_GAP
         pill_lx = pill_rx - lw
         pill_ty = row_cy - pill_h // 2
@@ -1298,11 +1381,16 @@ class _ArcFanWidget(QWidget):
 
         p.setPen(QColor(255, 255, 255, 230 if not hovered else 255))
         f = p.font()
-        f.setPixelSize(13)   # fixed font size — labels don't scale
+        f.setPixelSize(13)  # fixed font size — labels don't scale
         p.setFont(f)
-        p.drawText(int(pill_lx), int(pill_ty), lw, pill_h,
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter,
-                   label)
+        p.drawText(
+            int(pill_lx),
+            int(pill_ty),
+            lw,
+            pill_h,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter,
+            label,
+        )
         p.restore()
 
         # ── Icon / button ────────────────────────────────────────────────────
@@ -1331,8 +1419,11 @@ class _ArcFanWidget(QWidget):
         else:
             if row.get("_pixmap") is None:
                 from PyQt6.QtCore import QFileInfo
+
                 ico = _file_icon_provider().icon(QFileInfo(str(row["path"])))
-                row["_pixmap"] = ico.pixmap(QSize(self._base_icon_size, self._base_icon_size))
+                row["_pixmap"] = ico.pixmap(
+                    QSize(self._base_icon_size, self._base_icon_size)
+                )
             px_map = row["_pixmap"]
             p.save()
             p.translate(icx, icy)
@@ -1363,19 +1454,25 @@ class _ArcFanWidget(QWidget):
         if idx != self._hovered_row:
             self._hovered_row = idx
             self.update()
-            self.setCursor(Qt.CursorShape.PointingHandCursor if idx >= 0
-                           else Qt.CursorShape.ArrowCursor)
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor
+                if idx >= 0
+                else Qt.CursorShape.ArrowCursor
+            )
 
         # Drag initiation — only for file rows (not the header)
-        if (event.buttons() & Qt.MouseButton.LeftButton
-                and self._drag_start_pos is not None
-                and self._drag_row_idx >= 0
-                and (event.pos() - self._drag_start_pos).manhattanLength() >= 8):
+        if (
+            event.buttons() & Qt.MouseButton.LeftButton
+            and self._drag_start_pos is not None
+            and self._drag_row_idx >= 0
+            and (event.pos() - self._drag_start_pos).manhattanLength() >= 8
+        ):
             row = self._rows[self._drag_row_idx]
             if row["type"] == "file":
                 # Ensure pixmap is loaded (it's lazy in paintEvent)
                 if row.get("_pixmap") is None:
                     from PyQt6.QtCore import QFileInfo
+
                     ico = _file_icon_provider().icon(QFileInfo(str(row["path"])))
                     row["_pixmap"] = ico.pixmap(
                         QSize(self._base_icon_size, self._base_icon_size)
@@ -1411,7 +1508,6 @@ class _ArcFanWidget(QWidget):
                 self._on_open_file()
 
 
-
 # ---- Popup container --------------------------------------------------------
 
 _POPUP_STYLE = """
@@ -1441,11 +1537,16 @@ class HomeFolderPopup(QWidget):
     """macOS-style folder popup: fan stack, list, or grid of recent files."""
 
     # view_type: "grid" | "list" | "fan_stack"
-    def __init__(self, parent_icon: "HomeDirFolderIcon", files: list[Path],
-                 config: DockConfig, view_type: str = "grid"):
+    def __init__(
+        self,
+        parent_icon: "HomeDirFolderIcon",
+        files: list[Path],
+        config: DockConfig,
+        view_type: str = "grid",
+    ):
         super().__init__(None, Qt.WindowType.FramelessWindowHint)
         self._parent_icon = parent_icon
-        self._files = files          # already sorted newest→oldest, oldest last
+        self._files = files  # already sorted newest→oldest, oldest last
         self._config = config
         # Accept legacy "accordion" token from saved configs
         self._view_type = "fan_stack" if view_type == "accordion" else view_type
@@ -1523,7 +1624,7 @@ class HomeFolderPopup(QWidget):
         # Newest→oldest ordering already in self._files; show oldest at top
         display = list(reversed(self._files[:max_items]))
         for idx, f in enumerate(display):
-            cell_idx = idx + 1   # skip slot 0 (arrow)
+            cell_idx = idx + 1  # skip slot 0 (arrow)
             row, col = divmod(cell_idx, cols)
             tile = _FileTile(f, tile_size, on_open=self._close_self)
             layout.addWidget(tile, row, col)
@@ -1552,20 +1653,22 @@ class HomeFolderPopup(QWidget):
         sep.setStyleSheet("background: rgba(255,255,255,40);")
         layout.addWidget(sep)
 
-        for f in self._files[:_MAX_FILES]:    # newest first, max 10
+        for f in self._files[:_MAX_FILES]:  # newest first, max 10
             row = _FileRow(f, icon_size=32, on_open=self._close_self)
             layout.addWidget(row)
         return host
 
     def _build_fan_stack(self) -> QWidget:
         """macOS-style fan stack: label pills left, icons right, header at top."""
-        folder_name = Path(self._parent_icon.folder_path).name or self._parent_icon.folder_path
+        folder_name = (
+            Path(self._parent_icon.folder_path).name or self._parent_icon.folder_path
+        )
         fan = _ArcFanWidget(
-            files           = self._files[:_MAX_FAN_FILES],
-            icon_size       = self._config.icon_size,
-            folder_name     = folder_name,
-            on_open_folder  = self._open_in_manager,
-            on_open_file    = self._close_self,
+            files=self._files[:_MAX_FAN_FILES],
+            icon_size=self._config.icon_size,
+            folder_name=folder_name,
+            on_open_folder=self._open_in_manager,
+            on_open_file=self._close_self,
         )
         self._fan_icon_right_offset = fan.icon_right_offset
         return fan
@@ -1578,6 +1681,7 @@ class HomeFolderPopup(QWidget):
 
 
 # ---- The dock icon widget ---------------------------------------------------
+
 
 class HomeDirFolderIcon(QWidget):
     """Dock icon representing a filesystem directory (macOS-style).
@@ -1594,7 +1698,7 @@ class HomeDirFolderIcon(QWidget):
         # Accept legacy "accordion" token from saved configs
         self.view_type = "fan_stack" if view_type == "accordion" else view_type
         self.popup = None
-        self._is_open = False          # tracks whether the popup is currently shown
+        self._is_open = False  # tracks whether the popup is currently shown
         self.setObjectName("HomeDirFolderIcon")
         self._setup_ui()
         # Refresh files every 10 s when the popup is not open
@@ -1611,12 +1715,12 @@ class HomeDirFolderIcon(QWidget):
         icon_map = {
             "downloads": "folder-download",
             "documents": "folder-documents",
-            "music":     "folder-music",
-            "pictures":  "folder-pictures",
-            "videos":    "folder-videos",
-            "desktop":   "user-desktop",
+            "music": "folder-music",
+            "pictures": "folder-pictures",
+            "videos": "folder-videos",
+            "desktop": "user-desktop",
             "templates": "folder-templates",
-            "public":    "folder-publicshare",
+            "public": "folder-publicshare",
         }
         icon_name = icon_map.get(name, "folder")
         icon = QIcon.fromTheme(icon_name)
@@ -1639,6 +1743,7 @@ class HomeDirFolderIcon(QWidget):
     def _make_open_pixmap(base_pixmap, size: int):
         """Return a copy of *base_pixmap* with a small arrow badge overlaid."""
         from PyQt6.QtGui import QPixmap
+
         result = QPixmap(size, size)
         result.fill(Qt.GlobalColor.transparent)
         p = QPainter(result)
@@ -1688,6 +1793,7 @@ class HomeDirFolderIcon(QWidget):
         if db is not None:
             db.config.home_folder_views[self.folder_path] = vtype
             from .config import save_config
+
             save_config(db.config)
         # Re-open popup with new view if it was open
         if self.popup and self.popup.isVisible():
@@ -1716,20 +1822,25 @@ class HomeDirFolderIcon(QWidget):
         content = HomeFolderPopup(self, self._files, self.config, self.view_type)
 
         from .layer_shell import layer_shell_active
+
         if layer_shell_active():
             from .overlay_popup import OverlayPopup
+
             dock_window = self.window()
 
-            if self.view_type == "fan_stack" and hasattr(content, "_fan_icon_right_offset"):
+            if self.view_type == "fan_stack" and hasattr(
+                content, "_fan_icon_right_offset"
+            ):
                 # Anchor at the dock icon's right edge so OverlayPopup places
                 # the fan's icon column directly above the dock folder icon.
                 offset = content._fan_icon_right_offset
                 QPoint(
-                    self.width() - (offset - content.width()),
-                    self.rect().center().y()
+                    self.width() - (offset - content.width()), self.rect().center().y()
                 )
                 anchor = dock_window.local_to_screen(
-                    self.mapTo(dock_window, QPoint(self.width(), self.rect().center().y()))
+                    self.mapTo(
+                        dock_window, QPoint(self.width(), self.rect().center().y())
+                    )
                 )
                 screen = self.screen()
                 self.popup = OverlayPopup(
@@ -1754,13 +1865,17 @@ class HomeDirFolderIcon(QWidget):
             self.popup.closed.connect(_on_closed)
             _animate_popup_show(content)
             self._set_open_state(True)
-            logger.info(f"overlay popup: home folder '{self.folder_path}' ({self.view_type})")
+            logger.info(
+                f"overlay popup: home folder '{self.folder_path}' ({self.view_type})"
+            )
         else:
             self.popup = content
             icon_global = self.mapToGlobal(QPoint(0, 0))
             content.adjustSize()
             # Fan stack: align icon column right edge with dock folder icon right edge.
-            if self.view_type == "fan_stack" and hasattr(content, "_fan_icon_right_offset"):
+            if self.view_type == "fan_stack" and hasattr(
+                content, "_fan_icon_right_offset"
+            ):
                 px = (icon_global.x() + self.width()) - content._fan_icon_right_offset
             else:
                 px = icon_global.x() + self.width() // 2 - content.width() // 2
@@ -1773,14 +1888,16 @@ class HomeDirFolderIcon(QWidget):
             content.show()
             _animate_popup_show(content)
             self._set_open_state(True)
-            logger.info(f"native popup: home folder '{self.folder_path}' ({self.view_type})")
+            logger.info(
+                f"native popup: home folder '{self.folder_path}' ({self.view_type})"
+            )
 
     def close_popup(self):
         if not self.popup:
             return
         popup_ref = self.popup
         content = getattr(popup_ref, "_content", None) or popup_ref
-        self.popup = None   # prevent re-entry
+        self.popup = None  # prevent re-entry
 
         def _do_close():
             try:
@@ -1874,9 +1991,14 @@ class HomeDirFolderIcon(QWidget):
         from .layer_shell import layer_shell_active
 
         # Build view-type sub-items
-        def _set_grid():       self._set_view("grid")
-        def _set_list():       self._set_view("list")
-        def _set_fan_stack():  self._set_view("fan_stack")
+        def _set_grid():
+            self._set_view("grid")
+
+        def _set_list():
+            self._set_view("list")
+
+        def _set_fan_stack():
+            self._set_view("fan_stack")
 
         def _open_mgr():
             _open_path(self.folder_path)
@@ -1886,15 +2008,16 @@ class HomeDirFolderIcon(QWidget):
         items = [
             (f'Open "{Path(self.folder_path).name}"', _open_mgr, True),
             _SEP,
-            ("View: Grid",       _set_grid,       self.view_type != "grid"),
-            ("View: List",       _set_list,        self.view_type != "list"),
-            ("View: Fan Stack",  _set_fan_stack,   self.view_type != "fan_stack"),
+            ("View: Grid", _set_grid, self.view_type != "grid"),
+            ("View: List", _set_list, self.view_type != "list"),
+            ("View: Fan Stack", _set_fan_stack, self.view_type != "fan_stack"),
             _SEP,
             ("Remove from Dock", self._remove_self, True),
         ]
 
         if layer_shell_active():
             from .context_menu import _show_overlay_menu
+
             dock_window = self.window()
             anchor = dock_window.local_to_screen(
                 self.mapTo(dock_window, self.rect().center())
@@ -1902,6 +2025,7 @@ class HomeDirFolderIcon(QWidget):
             _show_overlay_menu(items, anchor, self, dock_window=dock_window)
         else:
             from PyQt6.QtWidgets import QMenu
+
             menu = QMenu(self)
             for item in items:
                 if item is _SEP:

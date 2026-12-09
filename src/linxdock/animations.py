@@ -17,7 +17,9 @@ POOF_DURATION_MS = 420
 logger = logging.getLogger(__name__)
 
 
-def create_bounce_animation(widget: QWidget, height: int = 20) -> QSequentialAnimationGroup:
+def create_bounce_animation(
+    widget: QWidget, height: int = 20
+) -> QSequentialAnimationGroup:
     """Create bounce animation (3 bounces with decreasing height).
 
     Animates the float property "bounceOffset" on the widget (pyqtProperty),
@@ -82,7 +84,9 @@ def create_zoom_animation(widget: QWidget, target_scale: float) -> QPropertyAnim
     animation.setEasingCurve(QEasingCurve.Type.OutCubic)
 
     # Will be set by caller based on target_scale
-    logger.debug(f"Created zoom animation for {widget.objectName()} to scale {target_scale}")
+    logger.debug(
+        f"Created zoom animation for {widget.objectName()} to scale {target_scale}"
+    )
     return animation
 
 
@@ -122,7 +126,9 @@ def create_fade_animation(widget: QWidget, end_opacity: float) -> QPropertyAnima
     animation.setEndValue(end_opacity)
     animation.setEasingCurve(QEasingCurve.Type.Linear)
 
-    logger.debug(f"Created fade animation for {widget.objectName()} to opacity {end_opacity}")
+    logger.debug(
+        f"Created fade animation for {widget.objectName()} to opacity {end_opacity}"
+    )
     return animation
 
 
@@ -181,7 +187,7 @@ def compute_zoom_scale(
     if sigma == 0:
         return 1.0
 
-    gaussian = math.exp(-(distance ** 2) / (2 * sigma ** 2))
+    gaussian = math.exp(-(distance**2) / (2 * sigma**2))
     scale = 1.0 + (zoom_factor - 1.0) * gaussian
 
     return scale

@@ -17,20 +17,21 @@ def layer_shell_active() -> bool:
 class _QSize(ctypes.Structure):
     _fields_ = [("w", ctypes.c_int), ("h", ctypes.c_int)]
 
+
 # LayerShellQt::Window::Anchor flags
 ANCHOR_BOTTOM = 2
-ANCHOR_LEFT   = 4
-ANCHOR_RIGHT  = 8
-ANCHOR_TOP    = 1
+ANCHOR_LEFT = 4
+ANCHOR_RIGHT = 8
+ANCHOR_TOP = 1
 
 # LayerShellQt::Window::Layer
 LAYER_TOP = 2
 
 _ANCHOR_MAP = {
     "bottom": ANCHOR_BOTTOM | ANCHOR_LEFT | ANCHOR_RIGHT,
-    "top":    ANCHOR_TOP    | ANCHOR_LEFT | ANCHOR_RIGHT,
-    "left":   ANCHOR_LEFT   | ANCHOR_TOP  | ANCHOR_BOTTOM,
-    "right":  ANCHOR_RIGHT  | ANCHOR_TOP  | ANCHOR_BOTTOM,
+    "top": ANCHOR_TOP | ANCHOR_LEFT | ANCHOR_RIGHT,
+    "left": ANCHOR_LEFT | ANCHOR_TOP | ANCHOR_BOTTOM,
+    "right": ANCHOR_RIGHT | ANCHOR_TOP | ANCHOR_BOTTOM,
 }
 
 _lib = None
@@ -75,16 +76,19 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
 
     try:
         from PyQt6 import sip
+
         win_ptr = sip.unwrapinstance(qwindow)
     except (ImportError, RuntimeError) as e:
         logger.warning(f"Could not unwrap QWindow: {e}")
         return False
 
     # Required symbols — verified against /usr/lib/libLayerShellQtInterface.so.6
-    get_ptr     = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
-    anchors_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE")
-    layer_ptr   = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
-    zone_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
+    get_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
+    anchors_ptr = _resolve(
+        lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE"
+    )
+    layer_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
+    zone_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
 
     if not all([get_ptr, anchors_ptr, layer_ptr, zone_ptr]):
         logger.warning("Could not resolve required LayerShellQt symbols")
@@ -92,23 +96,40 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
 
     # Optional symbols
     size_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window14setDesiredSizeERK5QSize")
-    kb_ptr   = _resolve(lib, b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE")
+    kb_ptr = _resolve(
+        lib,
+        b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE",
+    )
 
     if not size_ptr:
-        logger.warning("LayerShellQt: setDesiredSize symbol not found; size hint skipped")
+        logger.warning(
+            "LayerShellQt: setDesiredSize symbol not found; size hint skipped"
+        )
     if not kb_ptr:
-        logger.warning("LayerShellQt: setKeyboardInteractivity symbol not found; left-click delivery may be unreliable")
+        logger.warning(
+            "LayerShellQt: setKeyboardInteractivity symbol not found; left-click delivery may be unreliable"
+        )
 
-    get_fn      = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
+    get_fn = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
     set_anchors = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(anchors_ptr)
-    set_layer   = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
-    set_zone    = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
-    set_size    = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr) if size_ptr else None
-    set_kb      = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr) if kb_ptr else None
+    set_layer = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
+    set_zone = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
+    set_size = (
+        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr)
+        if size_ptr
+        else None
+    )
+    set_kb = (
+        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr)
+        if kb_ptr
+        else None
+    )
 
     lsw = get_fn(win_ptr)
     if not lsw:
-        logger.warning("LayerShellQt::Window::get returned null — layer-shell protocol may not be active")
+        logger.warning(
+            "LayerShellQt::Window::get returned null — layer-shell protocol may not be active"
+        )
         return False
 
     anchors = _ANCHOR_MAP.get(position, ANCHOR_BOTTOM | ANCHOR_LEFT | ANCHOR_RIGHT)
@@ -147,12 +168,16 @@ def set_keyboard_interactivity(qwindow, mode: int) -> bool:
         return False
     try:
         from PyQt6 import sip
+
         win_ptr = sip.unwrapinstance(qwindow)
     except (ImportError, RuntimeError):
         return False
 
     get_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
-    kb_ptr  = _resolve(lib, b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE")
+    kb_ptr = _resolve(
+        lib,
+        b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE",
+    )
     if not get_ptr or not kb_ptr:
         return False
 
@@ -183,28 +208,42 @@ def apply_overlay(qwindow) -> bool:
 
     try:
         from PyQt6 import sip
+
         win_ptr = sip.unwrapinstance(qwindow)
     except (ImportError, RuntimeError) as e:
         logger.warning(f"apply_overlay: could not unwrap QWindow: {e}")
         return False
 
-    get_ptr     = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
-    anchors_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE")
-    layer_ptr   = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
-    zone_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
-    kb_ptr      = _resolve(lib, b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE")
-    size_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window14setDesiredSizeERK5QSize")
+    get_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
+    anchors_ptr = _resolve(
+        lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE"
+    )
+    layer_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
+    zone_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
+    kb_ptr = _resolve(
+        lib,
+        b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE",
+    )
+    size_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window14setDesiredSizeERK5QSize")
 
     if not all([get_ptr, anchors_ptr, layer_ptr, zone_ptr]):
         logger.warning("apply_overlay: could not resolve required LayerShellQt symbols")
         return False
 
-    get_fn      = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
+    get_fn = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
     set_anchors = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(anchors_ptr)
-    set_layer   = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
-    set_zone    = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
-    set_kb      = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr) if kb_ptr else None
-    set_size    = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr) if size_ptr else None
+    set_layer = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
+    set_zone = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
+    set_kb = (
+        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr)
+        if kb_ptr
+        else None
+    )
+    set_size = (
+        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr)
+        if size_ptr
+        else None
+    )
 
     lsw = get_fn(win_ptr)
     if not lsw:
@@ -212,11 +251,11 @@ def apply_overlay(qwindow) -> bool:
         return False
 
     all_anchors = ANCHOR_TOP | ANCHOR_BOTTOM | ANCHOR_LEFT | ANCHOR_RIGHT
-    set_layer(lsw, LAYER_OVERLAY)          # 3 = Overlay
+    set_layer(lsw, LAYER_OVERLAY)  # 3 = Overlay
     set_anchors(lsw, all_anchors)
-    set_zone(lsw, -1)                      # -1 = ignore exclusive zones
+    set_zone(lsw, -1)  # -1 = ignore exclusive zones
     if set_kb:
-        set_kb(lsw, 2)                     # 2 = OnDemand
+        set_kb(lsw, 2)  # 2 = OnDemand
     if set_size:
         sz = _QSize(0, 0)
         set_size(lsw, ctypes.byref(sz))
@@ -250,30 +289,42 @@ def apply_dialog_layer(qwindow, size: tuple[int, int]) -> bool:
 
     try:
         from PyQt6 import sip
+
         win_ptr = sip.unwrapinstance(qwindow)
     except (ImportError, RuntimeError) as e:
         logger.warning(f"apply_dialog_layer: could not unwrap QWindow: {e}")
         return False
 
-    get_ptr     = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
-    anchors_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE")
-    layer_ptr   = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
-    zone_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
-    kb_ptr      = _resolve(lib, b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE")
-    size_ptr    = _resolve(lib, b"_ZN12LayerShellQt6Window14setDesiredSizeERK5QSize")
+    get_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
+    anchors_ptr = _resolve(
+        lib, b"_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE"
+    )
+    layer_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE")
+    zone_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window16setExclusiveZoneEi")
+    kb_ptr = _resolve(
+        lib,
+        b"_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE",
+    )
+    size_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window14setDesiredSizeERK5QSize")
 
     if not all([get_ptr, anchors_ptr, layer_ptr, zone_ptr, size_ptr]):
         logger.warning("apply_dialog_layer: could not resolve LayerShellQt symbols")
         return False
 
-    get_fn      = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
+    get_fn = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(get_ptr)
     set_anchors = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(anchors_ptr)
-    set_layer   = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
-    set_zone    = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
-    set_kb      = (ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr)
-                   if kb_ptr else None)
-    set_size    = (ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr)
-                   if size_ptr else None)
+    set_layer = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(layer_ptr)
+    set_zone = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int)(zone_ptr)
+    set_kb = (
+        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint)(kb_ptr)
+        if kb_ptr
+        else None
+    )
+    set_size = (
+        ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(_QSize))(size_ptr)
+        if size_ptr
+        else None
+    )
 
     lsw = get_fn(win_ptr)
     if not lsw:
@@ -281,10 +332,10 @@ def apply_dialog_layer(qwindow, size: tuple[int, int]) -> bool:
         return False
 
     set_layer(lsw, LAYER_TOP)
-    set_anchors(lsw, 0)               # no anchors → compositor centres the surface
+    set_anchors(lsw, 0)  # no anchors → compositor centres the surface
     set_zone(lsw, 0)
     if set_kb:
-        set_kb(lsw, _KB_ON_DEMAND)    # receive keyboard when clicked
+        set_kb(lsw, _KB_ON_DEMAND)  # receive keyboard when clicked
     if set_size:
         sz = _QSize(size[0], size[1])
         set_size(lsw, ctypes.byref(sz))

@@ -49,7 +49,7 @@ def _truncate_title(title: str, max_length: int = 40) -> str:
         return "Untitled"
     if len(title) <= max_length:
         return title
-    return title[:max_length - 1] + "…"
+    return title[: max_length - 1] + "…"
 
 
 def _make_menu_widget(items: list) -> QWidget:
@@ -93,13 +93,18 @@ def _make_menu_widget(items: list) -> QWidget:
 def _show_overlay_menu(items: list, anchor_global, parent_widget, dock_window=None):
     """Show items as an OverlayPopup above anchor_global."""
     from .overlay_popup import OverlayPopup
-    screen = parent_widget.screen() or __import__(
-        "PyQt6.QtWidgets", fromlist=["QApplication"]
-    ).QApplication.primaryScreen()
+
+    screen = (
+        parent_widget.screen()
+        or __import__(
+            "PyQt6.QtWidgets", fromlist=["QApplication"]
+        ).QApplication.primaryScreen()
+    )
 
     content = _make_menu_widget(items)
-    popup = OverlayPopup(content, anchor_global, screen, placement="above",
-                         dock_window=dock_window)
+    popup = OverlayPopup(
+        content, anchor_global, screen, placement="above", dock_window=dock_window
+    )
 
     # Wire each button to also close the popup
     for btn in content.findChildren(QPushButton):
@@ -109,6 +114,7 @@ def _show_overlay_menu(items: list, anchor_global, parent_widget, dock_window=No
 # ------------------------------------------------------------------ #
 #  Pin / unpin helpers
 # ------------------------------------------------------------------ #
+
 
 def _pin_app(icon_widget, app):
     dock_bar = _dock_bar_of(icon_widget)
@@ -134,6 +140,7 @@ def _close_all_windows(icon_widget, app):
         return
     # Fallback for icon widgets without the helper
     from . import window_control
+
     for wid in app.window_ids:
         window_control.close_window(wid)
 
@@ -141,6 +148,7 @@ def _close_all_windows(icon_widget, app):
 # ------------------------------------------------------------------ #
 #  Properties dialog
 # ------------------------------------------------------------------ #
+
 
 def show_properties(app, parent=None):
     """Show an app properties dialog.
@@ -160,10 +168,7 @@ def show_properties(app, parent=None):
 
     dlg = QDialog(dlg_parent)
     dlg.setWindowTitle(f"{app.name} — Properties")
-    dlg.setWindowFlags(
-        Qt.WindowType.Dialog
-        | Qt.WindowType.WindowCloseButtonHint
-    )
+    dlg.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowCloseButtonHint)
     dlg.setFixedWidth(460)
     dlg.setStyleSheet(
         "QDialog { background-color: rgba(30,30,46,245); color: white; }"
@@ -175,6 +180,7 @@ def show_properties(app, parent=None):
     layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
     from .icon_theme import get_icon
+
     icon_label = QLabel()
     icon = get_icon(app.icon_name, 48)
     icon_label.setPixmap(icon.pixmap(QSize(48, 48)))
@@ -222,7 +228,8 @@ def show_about(parent=None):
     from . import __version__
 
     QMessageBox.about(
-        parent, "About linxdock",
+        parent,
+        "About linxdock",
         f"<b>linxdock</b> v{__version__}<br><br>"
         "A macOS-style dock panel for Linux.<br>"
         "PyQt6 · Wayland layer-shell / X11",
@@ -234,6 +241,7 @@ def show_about(parent=None):
 #  Icon context menu
 # ------------------------------------------------------------------ #
 
+
 def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     """Create context menu for app icon.
 
@@ -241,17 +249,24 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     On X11: returns a QMenu for the caller to exec().
     """
     from .layer_shell import layer_shell_active
+
     app = icon_widget.app_entry
 
-    def _pin(): _pin_app(icon_widget, app)
-    def _unpin(): _unpin_app(icon_widget, app)
-    def _close(): _close_all_windows(icon_widget, app)
+    def _pin():
+        _pin_app(icon_widget, app)
+
+    def _unpin():
+        _unpin_app(icon_widget, app)
+
+    def _close():
+        _close_all_windows(icon_widget, app)
 
     def _props():
         # In layer-shell mode every in-process dialog becomes a fullscreen
         # layer surface, so show Properties in a clean child process.
         if layer_shell_active():
             from .dialog_runner import spawn_dialog
+
             spawn_dialog("properties", [app.desktop_path])
         else:
             show_properties(app, icon_widget.window() if icon_widget.parent() else None)
@@ -269,25 +284,42 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         if not app.is_running:
             items.append(("Launch", icon_widget.launch_app, True))
             items.append(_SEP)
-        
+
         # Window selection (issue #5)
         if window_count > 1:
             from . import window_control
+
             for wid in app.window_ids:
                 # Get window title from window_titles dict, fallback to "Untitled"
                 title = app.window_titles.get(str(wid), "")
                 display_title = _truncate_title(title, 40)
                 logger.info(f"Window menu: adding '{display_title}' with ID {wid}")
                 # Use lambda to ignore the 'checked' parameter from clicked signal
-                items.append((display_title, lambda checked=False, window_id=wid: window_control.activate_window(window_id), True))
+                items.append(
+                    (
+                        display_title,
+                        lambda checked=False, window_id=wid: window_control.activate_window(
+                            window_id
+                        ),
+                        True,
+                    )
+                )
             items.append(_SEP)
-        
+
         # Desktop actions (issue #4)
         for action_name, exec_cmd in app.actions.items():
-            items.append((action_name, lambda checked=False, dp=app.desktop_path, an=action_name, cmd=exec_cmd: launch_action_cmd(dp, an, cmd), True))
+            items.append(
+                (
+                    action_name,
+                    lambda checked=False, dp=app.desktop_path, an=action_name, cmd=exec_cmd: launch_action_cmd(
+                        dp, an, cmd
+                    ),
+                    True,
+                )
+            )
         if app.actions:
             items.append(_SEP)
-        
+
         if app.is_pinned:
             items.append(("Unpin from Dock", _unpin, True))
         else:
@@ -299,21 +331,24 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         items.append(("Properties", _props, True))
 
         dock_window = icon_widget.window()
-        anchor = dock_window.local_to_screen(icon_widget.mapTo(dock_window, icon_widget.rect().center()))
+        anchor = dock_window.local_to_screen(
+            icon_widget.mapTo(dock_window, icon_widget.rect().center())
+        )
         _show_overlay_menu(items, anchor, icon_widget, dock_window=dock_window)
         logger.info("overlay popup: icon context menu")
         return None
-    
+
     logger.info("native popup: icon context menu")
     menu = QMenu(parent)
     if not app.is_running:
         launch_action = menu.addAction(QIcon.fromTheme("system-run"), "Launch")
         launch_action.triggered.connect(icon_widget.launch_app)
         menu.addSeparator()
-    
+
     # Window selection (issue #5)
     if window_count > 1:
         from . import window_control
+
         for wid in app.window_ids:
             # Get window title from window_titles dict, fallback to "Untitled"
             title = app.window_titles.get(str(wid), "")
@@ -321,16 +356,24 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
             logger.info(f"Window menu (X11): adding '{display_title}' with ID {wid}")
             win_action = menu.addAction(display_title)
             # Lambda to capture window_id and ignore 'checked' parameter
-            win_action.triggered.connect(lambda checked=False, window_id=wid: window_control.activate_window(window_id))
+            win_action.triggered.connect(
+                lambda checked=False, window_id=wid: window_control.activate_window(
+                    window_id
+                )
+            )
         menu.addSeparator()
-    
+
     # Desktop actions (issue #4)
     for action_name, exec_cmd in app.actions.items():
         action = menu.addAction(action_name)
-        action.triggered.connect(lambda checked, dp=app.desktop_path, an=action_name, cmd=exec_cmd: launch_action_cmd(dp, an, cmd))
+        action.triggered.connect(
+            lambda checked, dp=app.desktop_path, an=action_name, cmd=exec_cmd: launch_action_cmd(
+                dp, an, cmd
+            )
+        )
     if app.actions:
         menu.addSeparator()
-    
+
     if app.is_pinned:
         pin_action = menu.addAction(QIcon.fromTheme("list-remove"), "Unpin from Dock")
         pin_action.triggered.connect(_unpin)
@@ -347,10 +390,10 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     return menu
 
 
-
 # ------------------------------------------------------------------ #
 #  Trash icon context menu
 # ------------------------------------------------------------------ #
+
 
 def create_trash_context_menu(trash_icon) -> "QMenu | None":
     """Create context menu for the trash icon.
@@ -384,7 +427,9 @@ def create_trash_context_menu(trash_icon) -> "QMenu | None":
 
     logger.info("native popup: trash context menu")
     menu = QMenu(trash_icon)
-    open_action = menu.addAction(QIcon.fromTheme("system-file-manager"), "Open in Files")
+    open_action = menu.addAction(
+        QIcon.fromTheme("system-file-manager"), "Open in Files"
+    )
     open_action.triggered.connect(_open)
     menu.addSeparator()
     empty_action = menu.addAction(QIcon.fromTheme("edit-delete"), "Empty Trash")
@@ -397,9 +442,11 @@ def create_trash_context_menu(trash_icon) -> "QMenu | None":
 #  Dock (empty area) context menu
 # ------------------------------------------------------------------ #
 
+
 def _add_application(parent):
     from .app_chooser import choose_application
     from .dock_bar import SEPARATOR_TOKEN
+
     dock_bar = _dock_bar_of(parent)
     if dock_bar is None:
         return
@@ -408,6 +455,7 @@ def _add_application(parent):
         exclude.update(children)
 
     from .layer_shell import layer_shell_active
+
     if layer_shell_active():
         # Wayland+layer-shell: in-process dialogs would open fullscreen.
         import json
@@ -430,11 +478,13 @@ def _add_application(parent):
 
 def _add_folder(parent):
     from .app_chooser import ask_home_folder
+
     dock_bar = _dock_bar_of(parent)
     if dock_bar is None:
         return
 
     from .layer_shell import layer_shell_active
+
     if layer_shell_active():
         import json
 
@@ -452,8 +502,10 @@ def _add_folder(parent):
         )
         return
 
-    path = ask_home_folder(parent.window() if parent.parent() else None,
-                           existing=list(dock_bar.config.pinned_home_folders))
+    path = ask_home_folder(
+        parent.window() if parent.parent() else None,
+        existing=list(dock_bar.config.pinned_home_folders),
+    )
     if path:
         dock_bar.add_home_folder(path)
         logger.info(f"Added home folder via dialog: {path}")
@@ -475,10 +527,17 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
     """
     from .layer_shell import layer_shell_active
 
-    def _prefs(): open_preferences_dialog(dock_bar, parent)
-    def _add_app(): _add_application(parent)
-    def _add_fld(): _add_folder(parent)
-    def _add_sep(): _add_separator(parent)
+    def _prefs():
+        open_preferences_dialog(dock_bar, parent)
+
+    def _add_app():
+        _add_application(parent)
+
+    def _add_fld():
+        _add_folder(parent)
+
+    def _add_sep():
+        _add_separator(parent)
 
     if layer_shell_active():
         items = [
@@ -487,10 +546,16 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
             _SEP,
             ("Preferences", _prefs, True),
             _SEP,
-            ("About linxdock", lambda: show_about(parent.window() if parent.parent() else None), True),
+            (
+                "About linxdock",
+                lambda: show_about(parent.window() if parent.parent() else None),
+                True,
+            ),
         ]
         dock_window = parent.window()
-        anchor = dock_window.local_to_screen(parent.mapTo(dock_window, parent.rect().center()))
+        anchor = dock_window.local_to_screen(
+            parent.mapTo(dock_window, parent.rect().center())
+        )
         _show_overlay_menu(items, anchor, parent, dock_window=dock_window)
         logger.info("overlay popup: dock context menu")
         return None
@@ -506,7 +571,9 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
     prefs_action.triggered.connect(_prefs)
     menu.addSeparator()
     about_action = menu.addAction(QIcon.fromTheme("help-about"), "About linxdock")
-    about_action.triggered.connect(lambda: show_about(parent.window() if parent.parent() else None))
+    about_action.triggered.connect(
+        lambda: show_about(parent.window() if parent.parent() else None)
+    )
     return menu
 
 
@@ -579,25 +646,25 @@ def launch_action_cmd(desktop_path: str, action_name: str, action_exec: str):
     import tempfile
     from pathlib import Path
 
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.desktop', delete=False) as f:
-        with open(desktop_path, 'r') as orig:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".desktop", delete=False) as f:
+        with open(desktop_path, "r") as orig:
             content = orig.read()
 
-        lines = content.split('\n')
+        lines = content.split("\n")
         entry_lines = []
         in_entry = False
         for line in lines:
-            if line.strip() == '[Desktop Entry]':
+            if line.strip() == "[Desktop Entry]":
                 in_entry = True
-            elif line.strip().startswith('['):
+            elif line.strip().startswith("["):
                 in_entry = False
 
-            if in_entry and line.startswith('Exec='):
-                entry_lines.append(f'Exec={action_exec}')
+            if in_entry and line.startswith("Exec="):
+                entry_lines.append(f"Exec={action_exec}")
             elif in_entry:
                 entry_lines.append(line)
 
-        f.write('\n'.join(entry_lines))
+        f.write("\n".join(entry_lines))
         temp_path = f.name
 
     try:

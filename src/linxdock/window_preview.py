@@ -10,6 +10,7 @@ try:
     import Xlib
     import Xlib.display
     import Xlib.error
+
     HAS_XLIB = True
 except ImportError:
     HAS_XLIB = False
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 def _is_wayland() -> bool:
     from PyQt6.QtGui import QGuiApplication
+
     return QGuiApplication.platformName() == "wayland"
 
 
@@ -45,7 +47,8 @@ def capture_window_thumbnail(
         painter = QPainter(pixmap)
         painter.setPen(QColor(255, 255, 255, 100))
         painter.drawText(
-            pixmap.rect(), Qt.AlignmentFlag.AlignCenter,
+            pixmap.rect(),
+            Qt.AlignmentFlag.AlignCenter,
             f"Window {wid}\n{width}x{height}",
         )
         painter.end()
@@ -78,7 +81,9 @@ class WindowPreview(QWidget):
         short = self.title_text[:40] + ("…" if len(self.title_text) > 40 else "")
         self.title_label = QLabel(short)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title_label.setStyleSheet("color: white; font-size: 12px; font-weight: 500;")
+        self.title_label.setStyleSheet(
+            "color: white; font-size: 12px; font-weight: 500;"
+        )
         layout.addWidget(self.title_label)
 
         # On Wayland, cross-process window capture is impossible; skip the thumbnail
@@ -91,7 +96,9 @@ class WindowPreview(QWidget):
                 self.thumbnail_label.setPixmap(pixmap)
             else:
                 self.thumbnail_label.setText("No preview available")
-                self.thumbnail_label.setStyleSheet("color: rgba(255, 255, 255, 150); font-size: 10px;")
+                self.thumbnail_label.setStyleSheet(
+                    "color: rgba(255, 255, 255, 150); font-size: 10px;"
+                )
             layout.addWidget(self.thumbnail_label)
         else:
             self.thumbnail_label = None

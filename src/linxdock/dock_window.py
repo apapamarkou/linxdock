@@ -16,6 +16,7 @@ from .task_manager import TaskManager
 
 try:
     from importlib.util import find_spec
+
     HAS_DBUS = find_spec("dbus") is not None
 except ImportError:
     HAS_DBUS = False
@@ -68,7 +69,9 @@ class DockWindow(QWidget):
                 QTimer.singleShot(500, self.kwin_backend._load_monitor)
         else:
             self.task_manager = TaskManager(self)
-            self.task_manager.running_apps_changed.connect(self._on_running_apps_changed)
+            self.task_manager.running_apps_changed.connect(
+                self._on_running_apps_changed
+            )
             self.task_manager.start()
 
         self.dbus_service = register_dbus_service(self.dock_bar)
@@ -86,6 +89,7 @@ class DockWindow(QWidget):
         from PyQt6.QtCore import QFileSystemWatcher
 
         from .config import get_config_path
+
         self._config_watcher = QFileSystemWatcher([str(get_config_path())], self)
         self._config_reload_timer = QTimer(self)
         self._config_reload_timer.setSingleShot(True)
@@ -95,6 +99,7 @@ class DockWindow(QWidget):
     def _on_config_file_changed(self, _path: str):
         # Re-add (the file may have been replaced) and debounce
         from .config import get_config_path
+
         path = str(get_config_path())
         if path not in self._config_watcher.files():
             self._config_watcher.addPath(path)
@@ -123,6 +128,7 @@ class DockWindow(QWidget):
             from . import window_control
             from .desktop_entry import DesktopIndex
             from .kwin_backend import KWinBackend
+
             index = DesktopIndex()
             self.kwin_backend = KWinBackend(index, self)
             self.kwin_backend.windows_changed.connect(self._on_running_apps_changed)
@@ -130,14 +136,19 @@ class DockWindow(QWidget):
             self.kwin_backend.start()
             logger.info("KWinBackend started for KDE Wayland")
         except RuntimeError as e:
-            logger.warning(f"KWinBackend failed to start: {e}; falling back to TaskManager")
+            logger.warning(
+                f"KWinBackend failed to start: {e}; falling back to TaskManager"
+            )
             self.kwin_backend = None
             self.task_manager = TaskManager(self)
-            self.task_manager.running_apps_changed.connect(self._on_running_apps_changed)
+            self.task_manager.running_apps_changed.connect(
+                self._on_running_apps_changed
+            )
             self.task_manager.start()
 
     def setup_window(self):
         from PyQt6.QtGui import QGuiApplication
+
         self.is_wayland = QGuiApplication.platformName() == "wayland"
         is_gnome = "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
         self.use_layer_shell = self.is_wayland and not is_gnome
@@ -219,29 +230,46 @@ class DockWindow(QWidget):
         _, _zoom_overflow, win_h = self._dock_sizes()
         screen_w = screen.geometry().width()
 
-        panel_w, _, _gsp, _pgsp, _rsm = self.dock_bar._compute_layout([1.0] * len(self.dock_bar._icon_slots()))
+        panel_w, _, _gsp, _pgsp, _rsm = self.dock_bar._compute_layout(
+            [1.0] * len(self.dock_bar._icon_slots())
+        )
         pl = self.dock_bar._panel_left(panel_w)
         zoom_factor = self.config.zoom_factor
         w = min(int(panel_w * zoom_factor), screen_w)
         x = max(0, pl + (panel_w - w) // 2)
-        logger.debug("update_input_region: panel_w=%d pl=%d mask x=%d w=%d win_h=%d",
-                     panel_w, pl, x, w, win_h)
+        logger.debug(
+            "update_input_region: panel_w=%d pl=%d mask x=%d w=%d win_h=%d",
+            panel_w,
+            pl,
+            x,
+            w,
+            win_h,
+        )
         self.setMask(QRegion(x, 0, w, win_h))
 
     def _set_strut(self, panel_h: int, geo):
         """Reserve panel_h pixels at screen bottom via _NET_WM_STRUT_PARTIAL."""
         try:
             from PyQt6.QtGui import QGuiApplication
+
             if QGuiApplication.platformName() != "xcb":
                 return
             wid = int(self.winId())
             x0, x1 = geo.x(), geo.x() + geo.width() - 1
             subprocess.Popen(
-                ["xprop", "-id", str(wid),
-                 "-f", "_NET_WM_STRUT_PARTIAL", "32x",
-                 "-set", "_NET_WM_STRUT_PARTIAL",
-                 f"0, 0, 0, {panel_h}, 0, 0, 0, 0, 0, 0, {x0}, {x1}"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                [
+                    "xprop",
+                    "-id",
+                    str(wid),
+                    "-f",
+                    "_NET_WM_STRUT_PARTIAL",
+                    "32x",
+                    "-set",
+                    "_NET_WM_STRUT_PARTIAL",
+                    f"0, 0, 0, {panel_h}, 0, 0, 0, 0, 0, 0, {x0}, {x1}",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
         except (OSError, subprocess.SubprocessError) as e:
             logger.debug(f"strut failed: {e}")
@@ -279,7 +307,11 @@ class DockWindow(QWidget):
         if not self.config.auto_hide:
             return False
         if event.type() == QEvent.Type.MouseMove:
-            gp = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+            gp = (
+                event.globalPosition().toPoint()
+                if hasattr(event, "globalPosition")
+                else event.globalPos()
+            )
             lp = self.mapFromGlobal(gp)
             in_dock = self.rect().adjusted(-5, -5, 5, 5).contains(lp)
             if in_dock and self.auto_hide_state == "hidden":
@@ -291,7 +323,10 @@ class DockWindow(QWidget):
     def _show_dock(self):
         if self.auto_hide_state == "visible":
             return
-        if self.hide_animation and self.hide_animation.state() == QPropertyAnimation.State.Running:
+        if (
+            self.hide_animation
+            and self.hide_animation.state() == QPropertyAnimation.State.Running
+        ):
             self.hide_animation.stop()
         self.show_animation.setStartValue(self.pos())
         self.show_animation.setEndValue(self.shown_pos)
@@ -304,7 +339,10 @@ class DockWindow(QWidget):
     def start_hide(self):
         if self.auto_hide_state == "hidden":
             return
-        if self.show_animation and self.show_animation.state() == QPropertyAnimation.State.Running:
+        if (
+            self.show_animation
+            and self.show_animation.state() == QPropertyAnimation.State.Running
+        ):
             self.show_animation.stop()
         self.hide_animation.setStartValue(self.pos())
         self.hide_animation.setEndValue(self.hidden_pos)
@@ -345,7 +383,7 @@ class DockWindow(QWidget):
 
     def closeEvent(self, event):
         """Clean up resources when window closes.
-        
+
         Note: KWin backend cleanup is handled in main.py's aboutToQuit handler
         to avoid double-cleanup and ensure proper cleanup order. We only clean
         up TaskManager here.
@@ -354,9 +392,8 @@ class DockWindow(QWidget):
         if self.task_manager is not None:
             self.task_manager.stop()
             self.task_manager.wait(5000)  # Wait up to 5 seconds
-        
+
         # Don't call kwin_backend.stop() here - it's handled by main.py's
         # aboutToQuit signal to avoid calling it multiple times
-        
-        super().closeEvent(event)
 
+        super().closeEvent(event)

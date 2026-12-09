@@ -40,6 +40,7 @@ class TrashIcon(QWidget):
     def update_icon(self):
         """Update pixmap based on trash state."""
         from PyQt6.QtCore import QSize
+
         trash_path = Path.home() / ".local/share/Trash/files"
         is_empty = not any(trash_path.iterdir()) if trash_path.exists() else True
         icon_name = "user-trash" if is_empty else "user-trash-full"
@@ -66,6 +67,7 @@ class TrashIcon(QWidget):
             # xdg-open not available; fall back to Qt
             from PyQt6.QtCore import QUrl
             from PyQt6.QtGui import QDesktopServices
+
             QDesktopServices.openUrl(QUrl("trash:///"))
             logger.info("Opened trash via QDesktopServices (xdg-open not found)")
 
@@ -92,6 +94,7 @@ class TrashIcon(QWidget):
             )
         else:
             from PyQt6.QtWidgets import QMessageBox
+
             msg = QMessageBox(self.window())
             msg.setWindowTitle("Empty Trash")
             msg.setText("Permanently delete all items in the Trash?")
@@ -112,13 +115,20 @@ class TrashIcon(QWidget):
         try:
             result = subprocess.run(
                 ["gio", "trash", "--empty"],
-                capture_output=True, text=True, timeout=30, check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
             )
             if result.returncode == 0:
                 logger.info("Trash emptied via gio")
                 self.update_icon()
                 return
-            logger.warning("gio trash --empty failed (%d): %s", result.returncode, result.stderr.strip())
+            logger.warning(
+                "gio trash --empty failed (%d): %s",
+                result.returncode,
+                result.stderr.strip(),
+            )
         except (subprocess.TimeoutExpired, FileNotFoundError) as e:
             logger.warning("gio trash --empty unavailable: %s", e)
 
@@ -239,11 +249,14 @@ class TrashIcon(QWidget):
         trash_path.mkdir(parents=True, exist_ok=True)
         self.trash_watcher.addPath(str(trash_path))
         import weakref
+
         _ref = weakref.ref(self)
+
         def _on_dir_changed(_path=None):
             obj = _ref()
             if obj is not None:
                 obj.update_icon()
+
         self.trash_watcher.directoryChanged.connect(_on_dir_changed)
 
     def contextMenuEvent(self, event):

@@ -153,7 +153,9 @@ class DockBar(QWidget):
         slots = []
 
         # Pinned apps and folders
-        pinned_items = [icon for icon in self.pinned_icons if not isinstance(icon, SeparatorIcon)]
+        pinned_items = [
+            icon for icon in self.pinned_icons if not isinstance(icon, SeparatorIcon)
+        ]
         if pinned_items:
             slots.extend(pinned_items)
 
@@ -220,7 +222,7 @@ class DockBar(QWidget):
 
         # Build slot_widths excluding the dragged icon (fix A: no empty gap).
         slot_widths: list[int] = []
-        real_slot_map: list[int] = []   # -1 for ghost slots
+        real_slot_map: list[int] = []  # -1 for ghost slots
         for i, (icon, sc) in enumerate(zip(slots, scales)):
             is_dragged = (
                 self._dragged_desktop_path is not None
@@ -239,7 +241,7 @@ class DockBar(QWidget):
             pinned_app_count = 0
             for j, orig_i in enumerate(real_slot_map):
                 if orig_i == -1:
-                    continue   # skip previously inserted ghost sentinels
+                    continue  # skip previously inserted ghost sentinels
                 if pinned_app_count >= ghost_index:
                     return j
                 orig_icon = slots[orig_i]
@@ -252,9 +254,11 @@ class DockBar(QWidget):
 
         # Inject closing previous ghost slot first (fix B: animated transition).
         prev_w = int(self._ghost_prev_slot_width)
-        if (prev_w > 0
-                and self._ghost_prev_index >= 0
-                and self._ghost_prev_index != self._ghost_index):
+        if (
+            prev_w > 0
+            and self._ghost_prev_index >= 0
+            and self._ghost_prev_index != self._ghost_index
+        ):
             insert_at = _find_insert_at(self._ghost_prev_index)
             slot_widths.insert(insert_at, prev_w)
             real_slot_map.insert(insert_at, -1)
@@ -288,7 +292,7 @@ class DockBar(QWidget):
         """
         Vertical layout version. Returns (panel_h, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map).
         panel_coords: y=0 is top edge of panel.
-        
+
         Similar logic to _compute_layout but operates in vertical dimension.
         """
         slots = self._icon_slots()
@@ -327,9 +331,11 @@ class DockBar(QWidget):
 
         # Inject closing previous ghost slot
         prev_h = int(self._ghost_prev_slot_width)
-        if (prev_h > 0
-                and self._ghost_prev_index >= 0
-                and self._ghost_prev_index != self._ghost_index):
+        if (
+            prev_h > 0
+            and self._ghost_prev_index >= 0
+            and self._ghost_prev_index != self._ghost_index
+        ):
             insert_at = _find_insert_at(self._ghost_prev_index)
             slot_heights.insert(insert_at, prev_h)
             real_slot_map.insert(insert_at, -1)
@@ -412,7 +418,9 @@ class DockBar(QWidget):
     def _place_hit_widgets(self):
         """Position icon widgets (shown but transparent) for hit-testing."""
         slots = self._icon_slots()
-        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = (
+            self._compute_layout(self._scales)
+        )
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
         base = self._base
@@ -511,11 +519,15 @@ class DockBar(QWidget):
         if not self.config.zoom_enabled:
             return
         slots = self._icon_slots()
-        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = (
+            self._compute_layout(self._scales)
+        )
         pl = self._panel_left(panel_w)
 
         # cursor in panel coords
-        cursor_panel_x = cursor_x_global - self.mapToGlobal(self.rect().topLeft()).x() - pl
+        cursor_panel_x = (
+            cursor_x_global - self.mapToGlobal(self.rect().topLeft()).x() - pl
+        )
 
         # Build inverse map: slots index → centers index (skipping dragged icon).
         slots_to_centers: dict[int, int] = {}
@@ -532,7 +544,8 @@ class DockBar(QWidget):
             ci = slots_to_centers[i]
             cx = centers[ci]
             s = compute_zoom_scale(
-                cursor_panel_x, cx,
+                cursor_panel_x,
+                cx,
                 self.config.zoom_factor,
                 self.config.zoom_range,
                 self._spacing,
@@ -567,7 +580,7 @@ class DockBar(QWidget):
         panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
-        in_panel = (pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h)
+        in_panel = pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h
         if in_panel:
             self._apply_zoom(gp.x())
         else:
@@ -585,7 +598,7 @@ class DockBar(QWidget):
         panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
-        in_panel = (pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h)
+        in_panel = pl <= lp.x() <= pl + panel_w and py <= lp.y() <= py + self.panel_h
         if not in_panel:
             self._reset_zoom()
         super().leaveEvent(event)
@@ -602,9 +615,13 @@ class DockBar(QWidget):
         logger.debug(f"mouseReleaseEvent: icon={icon}")
 
         if event.button() == Qt.MouseButton.LeftButton:
-            logger.info(f"LEFT CLICK detected, icon={icon.__class__.__name__ if icon else None}")
+            logger.info(
+                f"LEFT CLICK detected, icon={icon.__class__.__name__ if icon else None}"
+            )
             if isinstance(icon, AppIcon):
-                logger.info(f"AppIcon clicked: {icon.app_entry.name}, running={icon.app_entry.is_running}, wids={icon.app_entry.window_ids}")
+                logger.info(
+                    f"AppIcon clicked: {icon.app_entry.name}, running={icon.app_entry.is_running}, wids={icon.app_entry.window_ids}"
+                )
                 if icon.app_entry.is_running and icon.app_entry.window_ids:
                     icon.activate_or_minimize()
                 elif not icon.app_entry.is_running and icon.app_entry.exec_cmd:
@@ -617,11 +634,16 @@ class DockBar(QWidget):
 
         elif event.button() == Qt.MouseButton.RightButton:
             if isinstance(icon, AppIcon):
-                if (self.config.right_click_raises and icon.app_entry.is_running
-                        and icon.app_entry.window_ids):
+                if (
+                    self.config.right_click_raises
+                    and icon.app_entry.is_running
+                    and icon.app_entry.window_ids
+                ):
                     from . import window_control
+
                     window_control.activate_window(icon.app_entry.window_ids[0])
                 from .context_menu import create_icon_context_menu
+
                 menu = create_icon_context_menu(icon, icon)
                 if menu is not None:
                     menu.exec(event.globalPosition().toPoint())
@@ -643,13 +665,19 @@ class DockBar(QWidget):
         Returns an AppIcon, FolderIcon, TrashIcon, or None.
         """
         # Check trash first (it has its own placed geometry)
-        if y is not None and self.trash_icon and self.trash_icon.geometry().contains(x, y):
+        if (
+            y is not None
+            and self.trash_icon
+            and self.trash_icon.geometry().contains(x, y)
+        ):
             return self.trash_icon
 
         slots = self._icon_slots()
         if not slots:
             return None
-        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = (
+            self._compute_layout(self._scales)
+        )
         pl = self._panel_left(panel_w)
         if x < pl or x > pl + panel_w:
             return None
@@ -667,7 +695,7 @@ class DockBar(QWidget):
             if isinstance(icon, SeparatorIcon):
                 continue
             if i not in slots_to_centers:
-                continue   # dragged icon excluded from layout
+                continue  # dragged icon excluded from layout
             ci = slots_to_centers[i]
             cx = pl + centers[ci]
             dist = abs(x - cx)
@@ -686,7 +714,9 @@ class DockBar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
         slots = self._icon_slots()
-        panel_w, centers, ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = (
+            self._compute_layout(self._scales)
+        )
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset  # top of panel within widget
         base = self._base
@@ -715,7 +745,7 @@ class DockBar(QWidget):
 
         for i, icon in enumerate(slots):
             if i not in slots_to_centers:
-                continue   # dragged icon: slot excluded from layout, don't paint
+                continue  # dragged icon: slot excluded from layout, don't paint
 
             ci = slots_to_centers[i]
             scale = self._scales[i]
@@ -747,9 +777,14 @@ class DockBar(QWidget):
                 if len(name) > 12:
                     name = name[:11] + "…"
                 painter.drawText(
-                    QRect(cx - base, draw_y - self.config.label_font_size - 4,
-                          base * 2, self.config.label_font_size + 4),
-                    Qt.AlignmentFlag.AlignCenter, name,
+                    QRect(
+                        cx - base,
+                        draw_y - self.config.label_font_size - 4,
+                        base * 2,
+                        self.config.label_font_size + 4,
+                    ),
+                    Qt.AlignmentFlag.AlignCenter,
+                    name,
                 )
 
             # Running dot
@@ -772,8 +807,12 @@ class DockBar(QWidget):
                 if progress > 0:
                     painter.setBrush(QBrush(QColor(137, 220, 235, 230)))
                     painter.drawRoundedRect(
-                        bx, by, max(bar_h, int(bar_w * progress)), bar_h,
-                        bar_h // 2, bar_h // 2,
+                        bx,
+                        by,
+                        max(bar_h, int(bar_w * progress)),
+                        bar_h,
+                        bar_h // 2,
+                        bar_h // 2,
                     )
 
             # Badge
@@ -788,7 +827,9 @@ class DockBar(QWidget):
                 f.setPixelSize(9)
                 f.setBold(True)
                 painter.setFont(f)
-                painter.drawText(bx - 9, by - 9, 18, 18, Qt.AlignmentFlag.AlignCenter, txt)
+                painter.drawText(
+                    bx - 9, by - 9, 18, 18, Qt.AlignmentFlag.AlignCenter, txt
+                )
 
         # ---- Poof overlay (drag-to-unpin animation) ----
         # Drawn on top of the icon while poofProgress is active.
@@ -822,8 +863,10 @@ class DockBar(QWidget):
                 sep_x = trash_x - trash_gap // 2
                 painter.setPen(QPen(QColor(255, 255, 255, 30), 1))
                 painter.drawLine(sep_x, py + 10, sep_x, py + self.panel_h - 10)
-            painter.drawPixmap(QRect(trash_x, icon_baseline - base, base, base),
-                               self.trash_icon._pixmap)
+            painter.drawPixmap(
+                QRect(trash_x, icon_baseline - base, base, base),
+                self.trash_icon._pixmap,
+            )
 
         # ---- Folder-icon drag-hover ring ----
         # Drawn after main icons so the ring appears on top.
@@ -845,9 +888,15 @@ class DockBar(QWidget):
         # ---- Ghost drag placeholder ----
         # The ghost slot is already baked into centers[] by _compute_layout.
         # We just draw the ghost icon (semi-transparent) at that slot's position.
-        if self._ghost_pixmap is not None and self._ghost_alpha > 0.01 and ghost_slot_pos >= 0:
+        if (
+            self._ghost_pixmap is not None
+            and self._ghost_alpha > 0.01
+            and ghost_slot_pos >= 0
+        ):
             ghost_slot_w = int(self._ghost_slot_width)
-            ghost_draw_size = min(ghost_slot_w, base)  # scales up from 0 as the slot opens
+            ghost_draw_size = min(
+                ghost_slot_w, base
+            )  # scales up from 0 as the slot opens
             if ghost_draw_size > 4:
                 gcx = pl + centers[ghost_slot_pos]
                 gx = gcx - ghost_draw_size // 2
@@ -861,11 +910,15 @@ class DockBar(QWidget):
                 br = ghost_draw_size // 5
                 painter.setPen(QPen(QColor(255, 255, 255, 50), 1))
                 painter.setBrush(QBrush(bubble_col))
-                painter.drawRoundedRect(gx, gy, ghost_draw_size, ghost_draw_size, br, br)
+                painter.drawRoundedRect(
+                    gx, gy, ghost_draw_size, ghost_draw_size, br, br
+                )
 
                 # Ghost icon on top — full icon faded to ~55% opacity
                 painter.setOpacity(self._ghost_alpha * 0.55)
-                painter.drawPixmap(QRect(gx, gy, ghost_draw_size, ghost_draw_size), self._ghost_pixmap)
+                painter.drawPixmap(
+                    QRect(gx, gy, ghost_draw_size, ghost_draw_size), self._ghost_pixmap
+                )
 
                 painter.restore()
 
@@ -877,7 +930,7 @@ class DockBar(QWidget):
             if not hasattr(icon, "app_entry"):
                 continue
             if i not in slots_to_centers:
-                continue   # dragged icon excluded
+                continue  # dragged icon excluded
 
             ci = slots_to_centers[i]
             cx = pl + centers[ci]
@@ -896,7 +949,7 @@ class DockBar(QWidget):
             lbl_h = text_h + pad_y * 2
 
             lbl_x = cx - lbl_w // 2
-            lbl_y = py - lbl_h - 8   # 8px gap above the panel background
+            lbl_y = py - lbl_h - 8  # 8px gap above the panel background
 
             # Clamp horizontally inside widget
             lbl_x = max(4, min(lbl_x, self.width() - lbl_w - 4))
@@ -917,10 +970,14 @@ class DockBar(QWidget):
 
     def sizeHint(self):
         if self.is_vertical:
-            panel_h, _, _gsp, _pgsp, _rsm = self._compute_layout_vertical([1.0] * len(self._icon_slots()))
+            panel_h, _, _gsp, _pgsp, _rsm = self._compute_layout_vertical(
+                [1.0] * len(self._icon_slots())
+            )
             return QSize(self.panel_h + self.zoom_overflow, panel_h)
         else:
-            panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout([1.0] * len(self._icon_slots()))
+            panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout(
+                [1.0] * len(self._icon_slots())
+            )
             return QSize(panel_w, self.panel_h + self.zoom_overflow)
 
     # ------------------------------------------------------------------ #
@@ -936,23 +993,32 @@ class DockBar(QWidget):
             dp = icon.app_entry.desktop_path
             was_running = icon.app_entry.is_running
             icon.app_entry.is_running = dp in apps
-            
+
             # Extract window IDs and titles from the new format
             window_info = apps.get(dp, [])
             if window_info:
                 icon.app_entry.window_ids = [wid for wid, _ in window_info]
-                icon.app_entry.window_titles = {str(wid): title for wid, title in window_info}
+                icon.app_entry.window_titles = {
+                    str(wid): title for wid, title in window_info
+                }
             else:
                 icon.app_entry.window_ids = []
                 icon.app_entry.window_titles = {}
-            
+
             # Bounce newly-launched apps that were already displayed
-            if (not was_running and icon.app_entry.is_running
-                    and self.config.bounce_on_launch
-                    and not getattr(self, "_suppress_bounce", False)):
+            if (
+                not was_running
+                and icon.app_entry.is_running
+                and self.config.bounce_on_launch
+                and not getattr(self, "_suppress_bounce", False)
+            ):
                 icon.start_bounce()
 
-        pinned_paths = {i.app_entry.desktop_path for i in self.pinned_icons if hasattr(i, "app_entry")}
+        pinned_paths = {
+            i.app_entry.desktop_path
+            for i in self.pinned_icons
+            if hasattr(i, "app_entry")
+        }
         unpinned = {p: w for p, w in apps.items() if p not in pinned_paths}
 
         for icon in list(self.running_icons):
@@ -962,11 +1028,14 @@ class DockBar(QWidget):
 
         for path, wids in unpinned.items():
             existing = next(
-                (i for i in self.running_icons if i.app_entry.desktop_path == path), None
+                (i for i in self.running_icons if i.app_entry.desktop_path == path),
+                None,
             )
             if existing:
                 existing.app_entry.window_ids = [wid for wid, _ in wids]
-                existing.app_entry.window_titles = {str(wid): title for wid, title in wids}
+                existing.app_entry.window_titles = {
+                    str(wid): title for wid, title in wids
+                }
                 continue
             app_entry = parse_desktop_file(path)
             if app_entry:
@@ -976,7 +1045,9 @@ class DockBar(QWidget):
                 icon = AppIcon(app_entry, self.config)
                 icon.setParent(self)
                 icon.hide()
-                if self.config.bounce_on_launch and not getattr(self, "_suppress_bounce", False):
+                if self.config.bounce_on_launch and not getattr(
+                    self, "_suppress_bounce", False
+                ):
                     icon.start_bounce()
                 self.running_icons.append(icon)
 
@@ -995,17 +1066,21 @@ class DockBar(QWidget):
         if desktop_path in self.config.pinned_apps:
             return
         from pathlib import Path
+
         if not Path(desktop_path).exists():
             logger.warning(f"Desktop file not found, cannot pin: {desktop_path}")
             return
         if len([p for p in self.config.pinned_apps if p != SEPARATOR_TOKEN]) >= 50:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Too Many Pinned Apps", "Maximum 50 pinned apps allowed.")
+
+            QMessageBox.warning(
+                self, "Too Many Pinned Apps", "Maximum 50 pinned apps allowed."
+            )
             return
         app_entry = parse_desktop_file(desktop_path)
         if not app_entry:
             return
-        
+
         # If pinning a currently running unpinned app (index is None),
         # add it to the end of pinned apps area
         if index is None:
@@ -1013,8 +1088,9 @@ class DockBar(QWidget):
             self.config.pinned_apps.append(desktop_path)
         else:
             self.config.pinned_apps.insert(index, desktop_path)
-        
+
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1023,6 +1099,7 @@ class DockBar(QWidget):
             return
         self.config.pinned_apps.remove(desktop_path)
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1033,6 +1110,7 @@ class DockBar(QWidget):
         else:
             self.config.pinned_apps.insert(index, SEPARATOR_TOKEN)
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1046,6 +1124,7 @@ class DockBar(QWidget):
             name = f"{name} {n}"
         self.config.pinned_folders[name] = children
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1055,6 +1134,7 @@ class DockBar(QWidget):
             return
         del self.config.pinned_folders[name]
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1064,6 +1144,7 @@ class DockBar(QWidget):
             return
         self.config.pinned_home_folders.append(folder_path)
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1074,6 +1155,7 @@ class DockBar(QWidget):
         self.config.pinned_home_folders.remove(folder_path)
         self.config.home_folder_views.pop(folder_path, None)
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1085,6 +1167,7 @@ class DockBar(QWidget):
             return
         self.config.pinned_folders[folder_name].append(desktop_path)
         from .config import save_config
+
         save_config(self.config)
         self._rebuild()
 
@@ -1110,28 +1193,29 @@ class DockBar(QWidget):
 
         self.config.pinned_apps.insert(list_index, self.config.pinned_apps.pop(old))
         from .config import save_config
+
         save_config(self.config)
-        
+
         # Animate the reorder instead of instant rebuild
         self._animate_reorder()
-        
+
     def _animate_reorder(self):
         """Smoothly animate icon positions after reordering."""
         from PyQt6.QtCore import QParallelAnimationGroup, QPropertyAnimation
-        
+
         # Store current positions
         old_positions = {}
         for icon in self.pinned_icons:
-            if hasattr(icon, 'app_entry'):
+            if hasattr(icon, "app_entry"):
                 old_positions[icon] = icon.pos()
-        
+
         # Rebuild to get new order
         self._rebuild()
-        
+
         # Animate from old to new positions
         animations = QParallelAnimationGroup(self)
         for icon in self.pinned_icons:
-            if icon in old_positions and hasattr(icon, 'app_entry'):
+            if icon in old_positions and hasattr(icon, "app_entry"):
                 old_pos = old_positions[icon]
                 new_pos = icon.pos()
                 if old_pos != new_pos:
@@ -1141,10 +1225,10 @@ class DockBar(QWidget):
                     anim.setEndValue(new_pos)
                     anim.setEasingCurve(QEasingCurve.Type.OutCubic)
                     animations.addAnimation(anim)
-        
+
         if animations.animationCount() > 0:
             animations.start()
-        
+
         self.update()
 
     def _rebuild(self):
@@ -1196,9 +1280,11 @@ class DockBar(QWidget):
 
     def dragEnterEvent(self, event):
         mime = event.mimeData()
-        if mime.hasFormat("application/x-linxdock-reorder") or \
-                mime.hasFormat("application/x-linxdock-pin") or \
-                mime.hasFormat("application/x-linxpad-desktop-path"):
+        if (
+            mime.hasFormat("application/x-linxdock-reorder")
+            or mime.hasFormat("application/x-linxdock-pin")
+            or mime.hasFormat("application/x-linxpad-desktop-path")
+        ):
             event.acceptProposedAction()
             # Find the pixmap of the icon being dragged so we can render a ghost
             ghost_pixmap = None
@@ -1219,7 +1305,9 @@ class DockBar(QWidget):
                         ghost_pixmap = icon._pixmap
                         break
             elif mime.hasFormat("application/x-linxpad-desktop-path"):
-                dp = bytes(mime.data("application/x-linxpad-desktop-path")).decode("utf-8")
+                dp = bytes(mime.data("application/x-linxpad-desktop-path")).decode(
+                    "utf-8"
+                )
                 for icon in self.pinned_icons + self.running_icons:
                     if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dp:
                         ghost_pixmap = icon._pixmap
@@ -1230,11 +1318,12 @@ class DockBar(QWidget):
 
                     from .desktop_entry import parse_desktop_file
                     from .icon_theme import get_icon
+
                     entry = parse_desktop_file(dp)
                     if entry:
-                        ghost_pixmap = get_icon(entry.icon_name, self.config.icon_size).pixmap(
-                            QSize(self.config.icon_size, self.config.icon_size)
-                        )
+                        ghost_pixmap = get_icon(
+                            entry.icon_name, self.config.icon_size
+                        ).pixmap(QSize(self.config.icon_size, self.config.icon_size))
             idx = self._get_drop_index(event.position().toPoint().x())
             self.insertion_index = idx
             if ghost_pixmap is not None:
@@ -1251,9 +1340,11 @@ class DockBar(QWidget):
             event.ignore()
 
     def dragMoveEvent(self, event):
-        if not (event.mimeData().hasFormat("application/x-linxdock-reorder") or
-                event.mimeData().hasFormat("application/x-linxdock-pin") or
-                event.mimeData().hasFormat("application/x-linxpad-desktop-path")):
+        if not (
+            event.mimeData().hasFormat("application/x-linxdock-reorder")
+            or event.mimeData().hasFormat("application/x-linxdock-pin")
+            or event.mimeData().hasFormat("application/x-linxpad-desktop-path")
+        ):
             if event.mimeData().hasUrls():
                 event.acceptProposedAction()
                 # Update trash hover highlight as cursor moves
@@ -1278,7 +1369,9 @@ class DockBar(QWidget):
         # captured in dragEnterEvent when the drag first entered the dock.
         if self._active_reorder_path is not None:
             self._drag_left_dock_path = self._active_reorder_path
-            logger.info(f"dragLeaveEvent: pinned icon left dock, candidate for unpin: {self._active_reorder_path}")
+            logger.info(
+                f"dragLeaveEvent: pinned icon left dock, candidate for unpin: {self._active_reorder_path}"
+            )
             self._active_reorder_path = None
         self.insertion_index = None
         self._stop_ghost()
@@ -1365,12 +1458,16 @@ class DockBar(QWidget):
     #  Ghost drag-placeholder helpers
     # ------------------------------------------------------------------ #
 
-    def _start_ghost(self, pixmap, insertion_index: int, dragged_path: str | None = None):
+    def _start_ghost(
+        self, pixmap, insertion_index: int, dragged_path: str | None = None
+    ):
         """Begin the macOS-style ghost: open a slot at insertion_index."""
         self._ghost_pixmap = pixmap
         self._ghost_index = insertion_index
-        self._ghost_slot_width = 0.0          # slot starts closed
-        self._ghost_target_slot_width = float(self._base)  # animate open to full icon size
+        self._ghost_slot_width = 0.0  # slot starts closed
+        self._ghost_target_slot_width = float(
+            self._base
+        )  # animate open to full icon size
         self._ghost_alpha = 0.0
         self._ghost_target_alpha = 1.0
         self._ghost_prev_index = -1
@@ -1413,7 +1510,10 @@ class DockBar(QWidget):
 
     def handle_set_badge(self, desktop_path: str, count: int):
         for icon in self.pinned_icons + self.running_icons:
-            if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == desktop_path:
+            if (
+                hasattr(icon, "app_entry")
+                and icon.app_entry.desktop_path == desktop_path
+            ):
                 icon.badge_count = count
                 icon.app_entry.badge_count = count
                 self.update()
@@ -1421,7 +1521,10 @@ class DockBar(QWidget):
 
     def handle_set_progress(self, desktop_path: str, progress: float):
         for icon in self.pinned_icons + self.running_icons:
-            if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == desktop_path:
+            if (
+                hasattr(icon, "app_entry")
+                and icon.app_entry.desktop_path == desktop_path
+            ):
                 icon.progress = progress
                 icon.app_entry.progress = progress
                 self.update()
@@ -1431,6 +1534,9 @@ class DockBar(QWidget):
         if not self.config.bounce_on_notify:
             return
         for icon in self.pinned_icons + self.running_icons:
-            if hasattr(icon, "app_entry") and icon.app_entry.desktop_path == desktop_path:
+            if (
+                hasattr(icon, "app_entry")
+                and icon.app_entry.desktop_path == desktop_path
+            ):
                 icon.start_bounce()
                 break

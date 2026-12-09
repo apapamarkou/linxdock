@@ -61,7 +61,9 @@ def parse_desktop_file(path: str) -> AppEntry | None:
         action_list = entry.get("Actions", list=True) or []
         for action_name in action_list:
             # Get the action name and exec from the Desktop Action group
-            action_display_name = entry.get("Name", group=f"Desktop Action {action_name}")
+            action_display_name = entry.get(
+                "Name", group=f"Desktop Action {action_name}"
+            )
             action_exec = entry.get("Exec", group=f"Desktop Action {action_name}")
             if action_exec:
                 # Use the display name if available, otherwise use the action key
@@ -121,7 +123,9 @@ def launch_desktop_file(desktop_path: str, files: list[str] | None = None) -> bo
     try:
         from gi.repository import Gio, GLib
     except ImportError:
-        logger.error("PyGObject not available, cannot launch with proper field code handling")
+        logger.error(
+            "PyGObject not available, cannot launch with proper field code handling"
+        )
         return False
 
     try:
@@ -151,7 +155,7 @@ def launch_desktop_file(desktop_path: str, files: list[str] | None = None) -> bo
     except GLib.Error as e:
         logger.error(f"GIO launch error for {desktop_path}: {e}")
         return False
-    except Exception as e:
+    except (OSError, ImportError) as e:
         logger.error(f"Unexpected error launching {desktop_path}: {e}")
         return False
 
@@ -161,7 +165,7 @@ def expand_field_codes(
     desktop_path: str,
     app_name: str,
     icon_name: str,
-    files: list[str] | None = None
+    files: list[str] | None = None,
 ) -> list[str]:
     """Expand Desktop Entry field codes according to freedesktop.org spec.
 
@@ -178,57 +182,59 @@ def expand_field_codes(
     import re
 
     # Handle %% -> literal % (use placeholder to avoid double-processing)
-    exec_str = exec_str.replace('%%', '\x00')
+    exec_str = exec_str.replace("%%", "\x00")
 
     files = files or []
 
     # %f - single file path (first file only)
-    if '%f' in exec_str:
-        file_arg = files[0] if files else ''
-        exec_str = exec_str.replace('%f', file_arg)
+    if "%f" in exec_str:
+        file_arg = files[0] if files else ""
+        exec_str = exec_str.replace("%f", file_arg)
 
     # %F - list of files (space-separated)
-    if '%F' in exec_str:
-        files_arg = ' '.join(shlex.quote(f) for f in files) if files else ''
-        exec_str = exec_str.replace('%F', files_arg)
+    if "%F" in exec_str:
+        files_arg = " ".join(shlex.quote(f) for f in files) if files else ""
+        exec_str = exec_str.replace("%F", files_arg)
 
     # %u - single URL (first entry)
-    if '%u' in exec_str:
-        url_arg = files[0] if files else ''
-        exec_str = exec_str.replace('%u', url_arg)
+    if "%u" in exec_str:
+        url_arg = files[0] if files else ""
+        exec_str = exec_str.replace("%u", url_arg)
 
     # %U - list of URLs (space-separated)
-    if '%U' in exec_str:
-        urls_arg = ' '.join(shlex.quote(f) for f in files) if files else ''
-        exec_str = exec_str.replace('%U', urls_arg)
+    if "%U" in exec_str:
+        urls_arg = " ".join(shlex.quote(f) for f in files) if files else ""
+        exec_str = exec_str.replace("%U", urls_arg)
 
     # %i - "--icon <icon_name>" or empty string
-    if '%i' in exec_str:
-        icon_arg = f'--icon {shlex.quote(icon_name)}' if icon_name else ''
-        exec_str = exec_str.replace('%i', icon_arg)
+    if "%i" in exec_str:
+        icon_arg = f"--icon {shlex.quote(icon_name)}" if icon_name else ""
+        exec_str = exec_str.replace("%i", icon_arg)
 
     # %c - translated application name
-    if '%c' in exec_str:
-        exec_str = exec_str.replace('%c', app_name)
+    if "%c" in exec_str:
+        exec_str = exec_str.replace("%c", app_name)
 
     # %k - desktop file location
-    if '%k' in exec_str:
-        exec_str = exec_str.replace('%k', desktop_path)
+    if "%k" in exec_str:
+        exec_str = exec_str.replace("%k", desktop_path)
 
     # Remove deprecated field codes (%d, %D, %n, %N, %v)
-    for code in ['%d', '%D', '%n', '%N', '%v']:
-        exec_str = exec_str.replace(code, '')
+    for code in ["%d", "%D", "%n", "%N", "%v"]:
+        exec_str = exec_str.replace(code, "")
 
     # Restore literal %
-    exec_str = exec_str.replace('\x00', '%')
+    exec_str = exec_str.replace("\x00", "%")
 
     # Strip extra whitespace from removed codes
-    exec_str = re.sub(r' +', ' ', exec_str).strip()
+    exec_str = re.sub(r" +", " ", exec_str).strip()
 
     return shlex.split(exec_str)
 
 
-def launch_desktop_file_manual(desktop_path: str, files: list[str] | None = None) -> bool:
+def launch_desktop_file_manual(
+    desktop_path: str, files: list[str] | None = None
+) -> bool:
     """Launch a .desktop file without GIO, using manual field-code expansion.
 
     Fallback for when PyGObject/GIO is unavailable.  Parses Exec=, Terminal=,
@@ -273,9 +279,8 @@ def launch_desktop_file_manual(desktop_path: str, files: list[str] | None = None
                     # Only capture unlocalized Name= (no [xx] locale suffix)
                     if not app_name:
                         app_name = value
-                elif key == "Icon":
-                    if not icon_name:
-                        icon_name = value
+                elif key == "Icon" and not icon_name:
+                    icon_name = value
 
         if not exec_str:
             logger.error(f"No Exec= found in {desktop_path}")
@@ -285,8 +290,15 @@ def launch_desktop_file_manual(desktop_path: str, files: list[str] | None = None
 
         if terminal:
             import shutil
+
             terminal_cmd: list[str] = []
-            for term in ("konsole", "gnome-terminal", "xterm", "xfce4-terminal", "alacritty"):
+            for term in (
+                "konsole",
+                "gnome-terminal",
+                "xterm",
+                "xfce4-terminal",
+                "alacritty",
+            ):
                 if shutil.which(term):
                     if term == "gnome-terminal":
                         terminal_cmd = [term, "--"]
@@ -311,7 +323,7 @@ def launch_desktop_file_manual(desktop_path: str, files: list[str] | None = None
     except FileNotFoundError:
         logger.error(f"Desktop file not found: {desktop_path}")
         return False
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError) as e:
         logger.error(f"Manual launch failed for {desktop_path}: {e}")
         return False
 
@@ -345,14 +357,14 @@ class DesktopIndex:
         # (higher-priority) entries overwrite earlier ones.  User files in
         # ~/.local/share/applications therefore always win over system files
         # for the same key.
-        
+
         # Build directory list from XDG data dirs
         dirs = []
         for data_dir in BaseDirectory.xdg_data_dirs:
             app_dir = str(Path(data_dir) / "applications")
             if app_dir not in dirs:
                 dirs.append(app_dir)
-        
+
         # Add flatpak directories
         for flatpak_dir in _FLATPAK_DIRS:
             if flatpak_dir not in dirs:
@@ -398,15 +410,12 @@ class DesktopIndex:
                 swc = entry.get("StartupWMClass", "")
                 no_display = entry.get("NoDisplay", "").lower() == "true"
                 exec_val = entry.getExec() or ""
-                is_url_handler = (
-                    Path(path).stem.lower().endswith("-url-handler")
-                    or (
-                        no_display
-                        and bool(exec_val)
-                        and ("%u" in exec_val.lower() or "%U" in exec_val)
-                        and "%f" not in exec_val.lower()
-                        and "%F" not in exec_val
-                    )
+                is_url_handler = Path(path).stem.lower().endswith("-url-handler") or (
+                    no_display
+                    and bool(exec_val)
+                    and ("%u" in exec_val.lower() or "%U" in exec_val)
+                    and "%f" not in exec_val.lower()
+                    and "%F" not in exec_val
                 )
 
                 stem = Path(path).stem.lower()
@@ -434,9 +443,7 @@ class DesktopIndex:
             except (ValueError, KeyError, OSError):
                 pass
 
-        logger.debug(
-            f"DesktopIndex built: {len(self.by_basename)} entries"
-        )
+        logger.debug(f"DesktopIndex built: {len(self.by_basename)} entries")
 
     def _stale(self) -> bool:
         for d, mt in self._mtimes.items():
@@ -473,5 +480,7 @@ class DesktopIndex:
             if key and key in index:
                 return index[key]
 
-        logger.debug(f"DesktopIndex: no match for desktop={desktop!r} cls={cls!r} name={resource_name!r}")
+        logger.debug(
+            f"DesktopIndex: no match for desktop={desktop!r} cls={cls!r} name={resource_name!r}"
+        )
         return None

@@ -32,7 +32,9 @@ def _xdg_dirs() -> list[tuple[str, str]]:
 
     def _xdg(key: str, fallback: str) -> Path:
         # Read from xdg-user-dirs config if present
-        dirs_file = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "user-dirs.dirs"
+        dirs_file = (
+            Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "user-dirs.dirs"
+        )
         try:
             if dirs_file.exists():
                 for line in dirs_file.read_text().splitlines():
@@ -46,15 +48,15 @@ def _xdg_dirs() -> list[tuple[str, str]]:
         return home / fallback
 
     candidates = [
-        ("Home",      home),
-        ("Desktop",   _xdg("XDG_DESKTOP_DIR",   "Desktop")),
+        ("Home", home),
+        ("Desktop", _xdg("XDG_DESKTOP_DIR", "Desktop")),
         ("Documents", _xdg("XDG_DOCUMENTS_DIR", "Documents")),
-        ("Downloads", _xdg("XDG_DOWNLOAD_DIR",  "Downloads")),
-        ("Music",     _xdg("XDG_MUSIC_DIR",     "Music")),
-        ("Pictures",  _xdg("XDG_PICTURES_DIR",  "Pictures")),
-        ("Videos",    _xdg("XDG_VIDEOS_DIR",    "Videos")),
+        ("Downloads", _xdg("XDG_DOWNLOAD_DIR", "Downloads")),
+        ("Music", _xdg("XDG_MUSIC_DIR", "Music")),
+        ("Pictures", _xdg("XDG_PICTURES_DIR", "Pictures")),
+        ("Videos", _xdg("XDG_VIDEOS_DIR", "Videos")),
         ("Templates", _xdg("XDG_TEMPLATES_DIR", "Templates")),
-        ("Public",    _xdg("XDG_PUBLICSHARE_DIR","Public")),
+        ("Public", _xdg("XDG_PUBLICSHARE_DIR", "Public")),
     ]
     seen: set[str] = set()
     result = []
@@ -107,6 +109,7 @@ class AppChooserDialog(QDialog):
 
     def _populate(self, exclude: set[str]):
         from PyQt6.QtCore import QCoreApplication
+
         if QCoreApplication.instance() is not None:
             self.setStyleSheet(
                 "QDialog { background-color: rgba(30,30,46,245); color: white; }"
@@ -256,7 +259,9 @@ class HomeFolderDialog(QDialog):
 
     def _browse(self):
         path = QFileDialog.getExistingDirectory(
-            self, "Choose Folder", str(Path.home()),
+            self,
+            "Choose Folder",
+            str(Path.home()),
             QFileDialog.Option.ShowDirsOnly,
         )
         if path:

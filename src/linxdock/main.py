@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 try:
     import dbus.mainloop.glib
     from gi.repository import GLib
+
     HAS_DBUS = True
 except ImportError:
     HAS_DBUS = False
@@ -36,11 +37,13 @@ def main():
     logger.info("Starting linxdock v0.1.0")
 
     # Check for display environment
-    if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         logger.error("=" * 60)
         logger.error("NO DISPLAY ENVIRONMENT DETECTED!")
         logger.error("linxdock requires a running X11 or Wayland display server.")
-        logger.error("DISPLAY and WAYLAND_DISPLAY environment variables are both empty.")
+        logger.error(
+            "DISPLAY and WAYLAND_DISPLAY environment variables are both empty."
+        )
         logger.error("")
         logger.error("To fix this:")
         logger.error("  1. Make sure you're running in a graphical session")
@@ -50,9 +53,8 @@ def main():
         sys.exit(1)
 
     # Configure Wayland platform and layer-shell integration before QApplication
-    is_wayland_session = (
-        os.environ.get("XDG_SESSION_TYPE") == "wayland"
-        or bool(os.environ.get("WAYLAND_DISPLAY"))
+    is_wayland_session = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(
+        os.environ.get("WAYLAND_DISPLAY")
     )
     _set_qt_qpa_platform = False
     if is_wayland_session:
@@ -111,7 +113,9 @@ def main():
 
     # Ensure KWin scripts are unloaded on quit and on Ctrl+C / SIGTERM
     import signal
+
     cleanup_done = False
+
     def _cleanup():
         nonlocal cleanup_done
         if cleanup_done:
@@ -126,10 +130,11 @@ def main():
                 logger.info("Backend cleanup completed")
             except Exception:
                 logger.exception("Error during backend cleanup")
+
     app.aboutToQuit.connect(_cleanup)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: app.quit())
-    sig_timer = QTimer()          # lets Python run its signal handlers
+    sig_timer = QTimer()  # lets Python run its signal handlers
     sig_timer.start(200)
     sig_timer.timeout.connect(lambda: None)
 

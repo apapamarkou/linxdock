@@ -14,7 +14,9 @@ from PyQt6.QtDBus import (
 
 logger = logging.getLogger(__name__)
 
-_SERVICE = "com.example.linxdock.kwin"  # dedicated name: the main 'com.example.linxdock'
+_SERVICE = (
+    "com.example.linxdock.kwin"  # dedicated name: the main 'com.example.linxdock'
+)
 # name is (re)taken by dbus_service.py (dbus-python), which would steal KWin's
 # callDBus deliveries away from this object and break window tracking.
 _PATH = "/kwin"
@@ -113,7 +115,6 @@ _CLOSE_TMPL = """\
   }}
 }})();
 """
-
 
 
 class _KWinDBusObject(QObject):
@@ -227,12 +228,14 @@ class KWinBackend(QObject):
 
     def activate(self, window_id, timestamp=None) -> bool:
         """Raise and un-minimise window_id (KWin internalId string).
-        
+
         Args:
             window_id: KWin internal window ID (UUID string with braces)
             timestamp: Optional event timestamp for activation (milliseconds since epoch)
         """
-        logger.info(f"KWinBackend.activate called with window_id={window_id}, timestamp={timestamp}")
+        logger.info(
+            f"KWinBackend.activate called with window_id={window_id}, timestamp={timestamp}"
+        )
         result = self._run_window_script(_ACTIVATE_TMPL, window_id, timestamp=timestamp)
         logger.info(f"KWinBackend.activate: _run_window_script returned {result}")
         return result
@@ -256,8 +259,10 @@ class KWinBackend(QObject):
             # If we have a timestamp, log it (KWin scripts don't directly use timestamps,
             # but having it in logs helps debugging)
             if timestamp:
-                logger.info(f"_run_window_script: activation requested with timestamp {timestamp}ms")
-            
+                logger.info(
+                    f"_run_window_script: activation requested with timestamp {timestamp}ms"
+                )
+
             # Remove the previous one-shot's file (long since consumed), then
             # write the new one. DO NOT delete it right after run(): KWin's
             # Script::run() reads the file on a worker thread, so deleting it
@@ -360,7 +365,9 @@ class KWinBackend(QObject):
                 logger.debug(f"run() succeeded on path {path}")
                 return True
             logger.debug(f"run() on {path}: {reply.errorMessage()}")
-        logger.warning(f"run() failed on both paths for id={script_id}; trying /Scripting start")
+        logger.warning(
+            f"run() failed on both paths for id={script_id}; trying /Scripting start"
+        )
         self._run_script(script_id)
         return False
 
@@ -401,7 +408,9 @@ class KWinBackend(QObject):
         self._unload_script(_MONITOR_PLUGIN)
         script_id = self._load_script(self._monitor_tmp, _MONITOR_PLUGIN)
         if script_id < 0:
-            logger.warning("KWinBackend: failed to load monitor script — running-app tracking disabled")
+            logger.warning(
+                "KWinBackend: failed to load monitor script — running-app tracking disabled"
+            )
             return
         self._run_script(script_id)
         logger.info("KWinBackend: monitor script loaded and running")

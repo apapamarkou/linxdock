@@ -70,7 +70,9 @@ class PreferencesDialog(QDialog):
         )
         button_box.accepted.connect(self.accept_changes)
         button_box.rejected.connect(self.reject)
-        button_box.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self.apply_changes)
+        button_box.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(
+            self.apply_changes
+        )
         layout.addWidget(button_box)
 
     def create_appearance_tab(self) -> QWidget:
@@ -139,7 +141,9 @@ class PreferencesDialog(QDialog):
         self.icon_spacing_combo = QComboBox()
         self.icon_spacing_combo.addItems(_SPACING_LABELS)
         self.icon_spacing_combo.setCurrentIndex(
-            _spacing_to_index(self.config.appearance.icon_spacing, self.config.icon_size)
+            _spacing_to_index(
+                self.config.appearance.icon_spacing, self.config.icon_size
+            )
         )
         layout.addRow("Icon Spacing:", self.icon_spacing_combo)
 
@@ -197,7 +201,9 @@ class PreferencesDialog(QDialog):
         self.label_font_size_spinbox.setRange(8, 24)
         self.label_font_size_spinbox.setValue(self.config.label_font_size)
         self.label_font_size_spinbox.setEnabled(self.config.show_labels)
-        self.show_labels_checkbox.toggled.connect(self.label_font_size_spinbox.setEnabled)
+        self.show_labels_checkbox.toggled.connect(
+            self.label_font_size_spinbox.setEnabled
+        )
         layout.addRow("Label Font Size:", self.label_font_size_spinbox)
 
         return tab
@@ -209,7 +215,9 @@ class PreferencesDialog(QDialog):
 
         # Warning label
         warning_label = QLabel("⚠️ Changes in this tab require restart")
-        warning_label.setStyleSheet("color: #fab387; font-weight: bold;")  # Catppuccin peach
+        warning_label.setStyleSheet(
+            "color: #fab387; font-weight: bold;"
+        )  # Catppuccin peach
         layout.addRow(warning_label)
 
         # Multi-monitor
@@ -287,7 +295,9 @@ class PreferencesDialog(QDialog):
         """Apply changes without closing."""
         new_config = self.get_config()
         save_config(new_config)
-        self.config = new_config  # keep self.config in sync so repeated Apply is idempotent
+        self.config = (
+            new_config  # keep self.config in sync so repeated Apply is idempotent
+        )
         self.config_changed.emit(new_config)
         logger.info("Configuration applied")
 

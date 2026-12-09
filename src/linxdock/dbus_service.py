@@ -7,6 +7,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 try:
     import dbus
     import dbus.service
+
     HAS_DBUS = True
 except ImportError:
     HAS_DBUS = False
@@ -17,9 +18,9 @@ if not HAS_DBUS:
     logger.warning("dbus-python not available, D-Bus service disabled")
 
 
-DBUS_BUS_NAME = 'com.example.linxdock'
-DBUS_OBJECT_PATH = '/com/example/linxdock/Dock'
-DBUS_INTERFACE = 'com.example.linxdock.Dock1'
+DBUS_BUS_NAME = "com.example.linxdock"
+DBUS_OBJECT_PATH = "/com/example/linxdock/Dock"
+DBUS_INTERFACE = "com.example.linxdock.Dock1"
 
 
 class DBusSignalEmitter(QObject):
@@ -34,6 +35,7 @@ class DBusSignalEmitter(QObject):
 
 
 if HAS_DBUS:
+
     class DockDBusService(dbus.service.Object):
         """D-Bus service object for linxdock."""
 
@@ -55,7 +57,7 @@ if HAS_DBUS:
                 logger.error(f"Failed to register D-Bus service: {e}")
                 raise
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='s', out_signature='b')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="s", out_signature="b")
         def PinApp(self, desktop_path):
             """Pin application to dock.
 
@@ -73,7 +75,7 @@ if HAS_DBUS:
                 logger.error(f"PinApp failed: {e}")
                 return False
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='s', out_signature='b')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="s", out_signature="b")
         def UnpinApp(self, desktop_path):
             """Unpin application from dock.
 
@@ -91,7 +93,7 @@ if HAS_DBUS:
                 logger.error(f"UnpinApp failed: {e}")
                 return False
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='', out_signature='as')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="as")
         def GetPinnedApps(self):
             """Get list of pinned apps.
 
@@ -99,9 +101,9 @@ if HAS_DBUS:
                 List of .desktop file paths
             """
             logger.debug("D-Bus: GetPinnedApps()")
-            return dbus.Array(self.dock_bar.config.pinned_apps, signature='s')
+            return dbus.Array(self.dock_bar.config.pinned_apps, signature="s")
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='si', out_signature='')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="si", out_signature="")
         def SetBadge(self, desktop_path, count):
             """Set badge count on app icon.
 
@@ -112,7 +114,7 @@ if HAS_DBUS:
             logger.info(f"D-Bus: SetBadge({desktop_path}, {count})")
             self.signal_emitter.set_badge.emit(desktop_path, count)
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='sd', out_signature='')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="sd", out_signature="")
         def SetProgress(self, desktop_path, progress):
             """Set progress bar on app icon.
 
@@ -123,7 +125,7 @@ if HAS_DBUS:
             logger.info(f"D-Bus: SetProgress({desktop_path}, {progress})")
             self.signal_emitter.set_progress.emit(desktop_path, progress)
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='s', out_signature='')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="s", out_signature="")
         def BounceApp(self, desktop_path):
             """Trigger bounce animation on app icon.
 
@@ -133,21 +135,21 @@ if HAS_DBUS:
             logger.info(f"D-Bus: BounceApp({desktop_path})")
             self.signal_emitter.bounce_app.emit(desktop_path)
 
-        @dbus.service.method(DBUS_INTERFACE, in_signature='', out_signature='')
+        @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="")
         def Quit(self):
             """Quit linxdock."""
             logger.info("D-Bus: Quit()")
             self.signal_emitter.quit_app.emit()
 
-        @dbus.service.signal(DBUS_INTERFACE, signature='s')
+        @dbus.service.signal(DBUS_INTERFACE, signature="s")
         def AppPinned(self, desktop_path):
             """Signal emitted when app is pinned."""
 
-        @dbus.service.signal(DBUS_INTERFACE, signature='s')
+        @dbus.service.signal(DBUS_INTERFACE, signature="s")
         def AppUnpinned(self, desktop_path):
             """Signal emitted when app is unpinned."""
 
-        @dbus.service.signal(DBUS_INTERFACE, signature='')
+        @dbus.service.signal(DBUS_INTERFACE, signature="")
         def DockReady(self):
             """Signal emitted when dock is ready."""
 
@@ -168,20 +170,22 @@ def register_dbus_service(dock_bar):
     try:
         signal_emitter = DBusSignalEmitter()
         service = DockDBusService(dock_bar, signal_emitter)
-        
+
         # Connect signals to slots in the Qt main thread
         signal_emitter.pin_app.connect(dock_bar.pin_app)
         signal_emitter.unpin_app.connect(dock_bar.unpin_app)
         signal_emitter.set_badge.connect(dock_bar.handle_set_badge)
         signal_emitter.set_progress.connect(dock_bar.handle_set_progress)
         signal_emitter.bounce_app.connect(dock_bar.handle_bounce_app)
+
         def _quit_app():
             logger.info("Quit signal received")
             from PyQt6.QtWidgets import QApplication
+
             QApplication.quit()
 
         signal_emitter.quit_app.connect(_quit_app)
-        
+
         logger.info("D-Bus service registered successfully")
         return service
     except (RuntimeError, dbus.exceptions.DBusException) as e:

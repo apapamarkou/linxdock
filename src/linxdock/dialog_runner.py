@@ -107,12 +107,19 @@ def _do_empty_trash() -> bool:
     try:
         result = subprocess.run(
             ["gio", "trash", "--empty"],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
         )
         if result.returncode == 0:
             logger.info("Trash emptied via gio")
             return True
-        logger.warning("gio trash --empty failed (%d): %s", result.returncode, result.stderr.strip())
+        logger.warning(
+            "gio trash --empty failed (%d): %s",
+            result.returncode,
+            result.stderr.strip(),
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         logger.warning("gio trash --empty unavailable: %s", e)
 
@@ -161,6 +168,7 @@ def main(argv=None) -> int:
 
     # All dialogs need a QApplication (exactly one per process).
     from PyQt6.QtWidgets import QApplication
+
     _app = QApplication(argv)
 
     dialog = argv[0]
@@ -205,8 +213,10 @@ if __name__ == "__main__":
 #  Parent-side helper (used inside the dock process)
 # ------------------------------------------------------------------ #
 
-def spawn_dialog(dialog: str, args: "list[str] | None" = None,
-                 on_result=None, on_finished=None) -> "object | None":
+
+def spawn_dialog(
+    dialog: str, args: "list[str] | None" = None, on_result=None, on_finished=None
+) -> "object | None":
     """Run a dialog in a child process with a clean (non-layer-shell) env.
 
     Args:
@@ -230,7 +240,7 @@ def spawn_dialog(dialog: str, args: "list[str] | None" = None,
     proc.setArguments(["-m", f"{pkg}.dialog_runner", dialog, *args])
 
     env = QProcessEnvironment.systemEnvironment()
-    env.remove("QT_WAYLAND_SHELL_INTEGRATION")   # child must be a normal window
+    env.remove("QT_WAYLAND_SHELL_INTEGRATION")  # child must be a normal window
     env.remove("QT_QPA_PLATFORM")
     proc.setProcessEnvironment(env)
 

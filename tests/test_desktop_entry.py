@@ -1,18 +1,22 @@
 """Tests for desktop_entry module."""
 
-import tempfile
 import textwrap
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from linxdock.desktop_entry import expand_field_codes, find_desktop_files, launch_desktop_file, parse_desktop_file
+from linxdock.desktop_entry import (
+    expand_field_codes,
+    find_desktop_files,
+    launch_desktop_file,
+    parse_desktop_file,
+)
 
 
 @pytest.mark.skipif(
     not Path("/usr/share/applications/firefox.desktop").exists(),
-    reason="Firefox not installed"
+    reason="Firefox not installed",
 )
 def test_parse_firefox_desktop():
     """Test parsing Firefox desktop file."""
@@ -106,13 +110,17 @@ class TestExpandFieldCodeSingleURL:
     """%u → first URL from the list."""
 
     def test_single_url_substituted(self):
-        args = expand_field_codes("browser --url=%u", DESKTOP, NAME, ICON, ["https://example.com"])
+        args = expand_field_codes(
+            "browser --url=%u", DESKTOP, NAME, ICON, ["https://example.com"]
+        )
         joined = " ".join(args)
         assert "https://example.com" in joined
 
     def test_single_url_embedded_in_flag(self):
         # --url=%u should become --url=https://... as a single token
-        args = expand_field_codes("browser --url=%u", DESKTOP, NAME, ICON, ["https://example.com"])
+        args = expand_field_codes(
+            "browser --url=%u", DESKTOP, NAME, ICON, ["https://example.com"]
+        )
         assert "--url=https://example.com" in args
 
     def test_single_url_no_files_becomes_empty(self):
@@ -208,12 +216,16 @@ class TestExpandFieldCodeEmbedded:
     """Field codes embedded inside longer argument strings."""
 
     def test_url_embedded_no_space(self):
-        args = expand_field_codes("browser --open-url=%u", DESKTOP, NAME, ICON, ["https://x.com"])
+        args = expand_field_codes(
+            "browser --open-url=%u", DESKTOP, NAME, ICON, ["https://x.com"]
+        )
         assert "--open-url=https://x.com" in args
 
     def test_file_in_quotes(self):
         # Desktop spec allows quoted %f; shlex handles the quoting.
-        args = expand_field_codes('app "%f"', DESKTOP, NAME, ICON, ["/path/to/file.txt"])
+        args = expand_field_codes(
+            'app "%f"', DESKTOP, NAME, ICON, ["/path/to/file.txt"]
+        )
         assert "/path/to/file.txt" in args
 
     def test_icon_mid_command(self):
@@ -264,6 +276,7 @@ class TestExpandFieldCodeReturnType:
 # Integration test: Terminal=true handling (task 1.3.8)
 # ---------------------------------------------------------------------------
 
+
 def _write_terminal_desktop(tmp_path: Path, terminal: bool) -> str:
     """Write a minimal .desktop file and return its path."""
     content = textwrap.dedent(f"""\
@@ -309,16 +322,19 @@ class TestTerminalTrueLaunchesViaGIO:
     def test_gio_new_from_filename_called_for_terminal_true(self, tmp_path):
         """launch_desktop_file calls DesktopAppInfo.new_from_filename() for Terminal=true apps."""
         desktop_path = _write_terminal_desktop(tmp_path, terminal=True)
-        mock_gio, mock_glib, mock_desktop_info = _make_gio_mocks()
+        mock_gio, mock_glib, _mock_desktop_info = _make_gio_mocks()
 
         gi_mock = MagicMock()
         gi_mock.repository.Gio = mock_gio
         gi_mock.repository.GLib = mock_glib
 
-        with patch.dict("sys.modules", {
-            "gi": gi_mock,
-            "gi.repository": gi_mock.repository,
-        }):
+        with patch.dict(
+            "sys.modules",
+            {
+                "gi": gi_mock,
+                "gi.repository": gi_mock.repository,
+            },
+        ):
             result = launch_desktop_file(desktop_path)
 
         assert result is True
@@ -327,20 +343,23 @@ class TestTerminalTrueLaunchesViaGIO:
     def test_gio_launch_called_for_terminal_true(self, tmp_path):
         """launch_desktop_file calls desktop_file.launch() for Terminal=true apps."""
         desktop_path = _write_terminal_desktop(tmp_path, terminal=True)
-        mock_gio, mock_glib, mock_desktop_info = _make_gio_mocks()
+        mock_gio, mock_glib, _mock_desktop_info = _make_gio_mocks()
 
         gi_mock = MagicMock()
         gi_mock.repository.Gio = mock_gio
         gi_mock.repository.GLib = mock_glib
 
-        with patch.dict("sys.modules", {
-            "gi": gi_mock,
-            "gi.repository": gi_mock.repository,
-        }):
+        with patch.dict(
+            "sys.modules",
+            {
+                "gi": gi_mock,
+                "gi.repository": gi_mock.repository,
+            },
+        ):
             result = launch_desktop_file(desktop_path)
 
         assert result is True
-        mock_desktop_info.launch.assert_called_once()
+        _mock_desktop_info.launch.assert_called_once()
 
     def test_gio_launch_called_for_terminal_false(self, tmp_path):
         """launch_desktop_file uses the same GIO code path regardless of Terminal=."""
@@ -351,10 +370,13 @@ class TestTerminalTrueLaunchesViaGIO:
         gi_mock.repository.Gio = mock_gio
         gi_mock.repository.GLib = mock_glib
 
-        with patch.dict("sys.modules", {
-            "gi": gi_mock,
-            "gi.repository": gi_mock.repository,
-        }):
+        with patch.dict(
+            "sys.modules",
+            {
+                "gi": gi_mock,
+                "gi.repository": gi_mock.repository,
+            },
+        ):
             result = launch_desktop_file(desktop_path)
 
         assert result is True
@@ -364,19 +386,24 @@ class TestTerminalTrueLaunchesViaGIO:
     def test_no_subprocess_popen_for_terminal_true(self, tmp_path):
         """launch_desktop_file must NOT call subprocess.Popen when GIO succeeds."""
         desktop_path = _write_terminal_desktop(tmp_path, terminal=True)
-        mock_gio, mock_glib, mock_desktop_info = _make_gio_mocks()
+        mock_gio, mock_glib, _mock_desktop_info = _make_gio_mocks()
 
         gi_mock = MagicMock()
         gi_mock.repository.Gio = mock_gio
         gi_mock.repository.GLib = mock_glib
 
-        with patch.dict("sys.modules", {
-            "gi": gi_mock,
-            "gi.repository": gi_mock.repository,
-        }):
-            with patch("subprocess.Popen") as mock_popen:
-                launch_desktop_file(desktop_path)
-                mock_popen.assert_not_called()
+        with (
+            patch.dict(
+                "sys.modules",
+                {
+                    "gi": gi_mock,
+                    "gi.repository": gi_mock.repository,
+                },
+            ),
+            patch("subprocess.Popen") as mock_popen,
+        ):
+            launch_desktop_file(desktop_path)
+            mock_popen.assert_not_called()
 
     def test_gio_unavailable_returns_false(self, tmp_path):
         """launch_desktop_file returns False when GIO (PyGObject) is not available."""

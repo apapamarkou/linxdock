@@ -39,12 +39,14 @@ def test_validate_pinned_apps_invalid_types(tmp_path):
     valid1.write_text("[Desktop Entry]\nName=App1\n")
     valid2.write_text("[Desktop Entry]\nName=App2\n")
 
-    config = DockConfig(pinned_apps=[
-        str(valid1),
-        123,       # Invalid - integer
-        None,      # Invalid - NoneType
-        str(valid2),
-    ])
+    config = DockConfig(
+        pinned_apps=[
+            str(valid1),
+            123,  # Invalid - integer
+            None,  # Invalid - NoneType
+            str(valid2),
+        ]
+    )
 
     validated = validate_config(config)
 
@@ -57,12 +59,14 @@ def test_validate_pinned_apps_invalid_types(tmp_path):
 
 def test_validate_pinned_folders_invalid_types():
     """Test that invalid folder structures are cleaned up."""
-    config = DockConfig(pinned_folders={
-        "Valid": ["/path/one.desktop", "/path/two.desktop"],
-        123: ["should", "be", "removed"],  # Invalid key
-        "InvalidValue": "not a list",  # Invalid value
-        "MixedTypes": ["/valid.desktop", 456, None, "/another.desktop"],
-    })
+    config = DockConfig(
+        pinned_folders={
+            "Valid": ["/path/one.desktop", "/path/two.desktop"],
+            123: ["should", "be", "removed"],  # Invalid key
+            "InvalidValue": "not a list",  # Invalid value
+            "MixedTypes": ["/valid.desktop", 456, None, "/another.desktop"],
+        }
+    )
 
     validated = validate_config(config)
     assert "Valid" in validated.pinned_folders
