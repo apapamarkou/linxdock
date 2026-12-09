@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QApplication
 from linxdock.config import AppearanceConfig, DockConfig
 from linxdock.desktop_entry import AppEntry
 from linxdock.dock_bar import DockBar, SeparatorIcon
+from tests.conftest import destroy_widget
 
 
 @pytest.fixture
@@ -80,14 +81,14 @@ def dock_bar(qapp, config, mock_parse_desktop):
     """Create a DockBar instance for testing."""
     bar = DockBar(None, config)  # Pass None as parent for testing
     yield bar
-    bar.deleteLater()
+    destroy_widget(bar)
 
 
 def test_separator_icon_initialization(qapp):
     """Test SeparatorIcon can be created."""
     sep = SeparatorIcon()
     assert sep is not None
-    sep.deleteLater()
+    destroy_widget(sep)
 
 
 def test_dock_bar_initialization(qapp, config, mock_parse_desktop):
@@ -98,7 +99,7 @@ def test_dock_bar_initialization(qapp, config, mock_parse_desktop):
     assert bar.is_vertical is False
     assert len(bar._icon_slots()) == 0  # No pinned apps
 
-    bar.deleteLater()
+    destroy_widget(bar)
 
 
 def test_dock_bar_vertical_initialization(qapp, config_vertical, mock_parse_desktop):
@@ -108,7 +109,7 @@ def test_dock_bar_vertical_initialization(qapp, config_vertical, mock_parse_desk
     assert bar.config == config_vertical
     assert bar.is_vertical is True
 
-    bar.deleteLater()
+    destroy_widget(bar)
 
 
 def test_panel_height_calculation(dock_bar):
@@ -537,22 +538,22 @@ def test_position_properties(qapp, mock_parse_desktop):
     config_bottom = DockConfig(position="bottom")
     bar_bottom = DockBar(None, config_bottom)
     assert bar_bottom.is_vertical is False
-    bar_bottom.deleteLater()
+    destroy_widget(bar_bottom)
 
     config_top = DockConfig(position="top")
     bar_top = DockBar(None, config_top)
     assert bar_top.is_vertical is False
-    bar_top.deleteLater()
+    destroy_widget(bar_top)
 
     config_left = DockConfig(position="left")
     bar_left = DockBar(None, config_left)
     assert bar_left.is_vertical is True
-    bar_left.deleteLater()
+    destroy_widget(bar_left)
 
     config_right = DockConfig(position="right")
     bar_right = DockBar(None, config_right)
     assert bar_right.is_vertical is True
-    bar_right.deleteLater()
+    destroy_widget(bar_right)
 
 
 def test_slot_width_calculation(dock_bar):

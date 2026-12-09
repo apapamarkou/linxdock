@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 
 from .config import DockConfig
 from .desktop_entry import parse_desktop_file
+from .folder_scanner_thread import FolderScannerThread
 from .icon_theme import get_icon
 
 logger = logging.getLogger(__name__)
@@ -1699,6 +1700,7 @@ class HomeDirFolderIcon(QWidget):
         self.view_type = "fan_stack" if view_type == "accordion" else view_type
         self.popup = None
         self._is_open = False  # tracks whether the popup is currently shown
+        self._scanner_thread: FolderScannerThread | None = None
         self.setObjectName("HomeDirFolderIcon")
         self._setup_ui()
         # Refresh files every 10 s when the popup is not open
@@ -1770,7 +1772,43 @@ class HomeDirFolderIcon(QWidget):
         return result
 
     def _prefetch_files(self):
-        self._files = _recent_files(self.folder_path)
+        """Start an async scan of the folder; update self._files when done."""
+        # Stop any in-flight scan before starting a new one
+        if self._scanner_thread is not None and self._scanner_thread.isRunning():
+            self._scanner_thread.quit()
+            self._scanner_thread.wait(500)
+
+        thread = FolderScannerThread(self.folder_path)
+        thread.scan_complete.connect(self._on_scan_complete)
+        # Keep the thread alive until it finishes, then release it
+        thread.finished.connect(thread.deleteLater)
+        self._scanner_thread = thread
+        thread.start()
+        logger.debug(
+            "HomeDirFolderIcon: started FolderScannerThread for %s", self.folder_path
+        )
+
+    def _on_scan_complete(self, files: list) -> None:
+        """Slot called on the main thread when the background scan finishes."""
+        self._scanner_thread = None
+        self._files = files
+        logger.debug(
+            "HomeDirFolderIcon: scan complete for %s — %d files",
+            self.folder_path,
+            len(files),
+        )
+
+    def closeEvent(self, event):
+        """Stop the background scanner thread on widget close."""
+        self._stop_scanner()
+        super().closeEvent(event)
+
+    def _stop_scanner(self):
+        """Gracefully stop any running scanner thread."""
+        if self._scanner_thread is not None and self._scanner_thread.isRunning():
+            self._scanner_thread.quit()
+            self._scanner_thread.wait(500)
+        self._scanner_thread = None
 
     # -- dock bar helpers -----------------------------------------------------
 

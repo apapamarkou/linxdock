@@ -5,11 +5,12 @@ import os
 import subprocess
 from pathlib import Path
 
-from PyQt6.QtCore import QFileSystemWatcher, Qt, pyqtSignal
+from PyQt6.QtCore import QFileSystemWatcher, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 from .config import DockConfig
+from .trash_scanner_thread import TrashScannerThread
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,8 @@ class TrashIcon(QWidget):
         self.config = config
         self.setObjectName("TrashIcon")
         self.drag_hover = False
+        self._scanner: TrashScannerThread | None = None
+        self._trash_is_empty: bool = True
         self.setup_ui()
         self.setup_trash_watcher()
 
@@ -38,23 +41,31 @@ class TrashIcon(QWidget):
         logger.debug("TrashIcon created")
 
     def update_icon(self):
-        """Update pixmap based on trash state."""
-        from PyQt6.QtCore import QSize
+        """Trigger an async trash scan; icon updates when scan_complete fires."""
+        self._start_scanner()
 
-        trash_path = Path.home() / ".local/share/Trash/files"
-        is_empty = not any(trash_path.iterdir()) if trash_path.exists() else True
+    def _start_scanner(self):
+        """Start a TrashScannerThread, replacing any in-flight scan."""
+        if self._scanner is not None and self._scanner.isRunning():
+            self._scanner.scan_complete.disconnect()
+            self._scanner.quit()
+            self._scanner.wait(500)
+        self._scanner = TrashScannerThread()
+        self._scanner.scan_complete.connect(self._on_scan_complete)
+        self._scanner.start()
+
+    def _on_scan_complete(self, is_empty: bool) -> None:
+        """Slot called by TrashScannerThread when the scan finishes."""
+        self._trash_is_empty = is_empty
         icon_name = "user-trash" if is_empty else "user-trash-full"
         icon = QIcon.fromTheme(icon_name)
         self._pixmap = icon.pixmap(QSize(self.config.icon_size, self.config.icon_size))
         self.update()
-        logger.debug(f"Trash icon updated: {icon_name}")
+        logger.debug("Trash icon updated: %s", icon_name)
 
     def is_trash_empty(self) -> bool:
-        """Return True if the trash directory contains no files."""
-        trash_path = Path.home() / ".local/share/Trash/files"
-        if not trash_path.exists():
-            return True
-        return not any(trash_path.iterdir())
+        """Return the last known trash-empty state (cached from most recent scan)."""
+        return self._trash_is_empty
 
     def open_trash(self):
         """Open the trash in the default file manager."""
@@ -255,9 +266,19 @@ class TrashIcon(QWidget):
         def _on_dir_changed(_path=None):
             obj = _ref()
             if obj is not None:
-                obj.update_icon()
+                obj._start_scanner()
 
         self.trash_watcher.directoryChanged.connect(_on_dir_changed)
+        # Kick off an initial async scan so the icon reflects the current state.
+        self._start_scanner()
+
+    def closeEvent(self, event):
+        """Stop any running scanner thread before closing."""
+        if self._scanner is not None and self._scanner.isRunning():
+            self._scanner.scan_complete.disconnect()
+            self._scanner.quit()
+            self._scanner.wait(1000)
+        super().closeEvent(event)
 
     def contextMenuEvent(self, event):
         self._show_context_menu(event.globalPos())

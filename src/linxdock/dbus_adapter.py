@@ -148,7 +148,14 @@ if HAS_QTDBUS:
             try:
                 self._dock_bar.pin_app(desktop_path)
                 return True
-            except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError) as exc:
+            except (
+                OSError,
+                ValueError,
+                AttributeError,
+                KeyError,
+                TypeError,
+                RuntimeError,
+            ) as exc:
                 logger.error("PinApp failed: %s", exc)
                 return False
 
@@ -166,7 +173,14 @@ if HAS_QTDBUS:
             try:
                 self._dock_bar.unpin_app(desktop_path)
                 return True
-            except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError) as exc:
+            except (
+                OSError,
+                ValueError,
+                AttributeError,
+                KeyError,
+                TypeError,
+                RuntimeError,
+            ) as exc:
                 logger.error("UnpinApp failed: %s", exc)
                 return False
 
@@ -250,7 +264,14 @@ if HAS_QTDBUS:
                     if isinstance(path, str)
                 }
                 self._dock_bar.update_running_apps(converted)
-            except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError) as exc:
+            except (
+                OSError,
+                ValueError,
+                AttributeError,
+                KeyError,
+                TypeError,
+                RuntimeError,
+            ) as exc:
                 logger.error("UpdateRunningApps failed: %s", exc)
 
         @pyqtSlot()
