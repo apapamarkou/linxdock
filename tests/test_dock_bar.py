@@ -293,14 +293,13 @@ def test_size_hint_horizontal(dock_bar):
 def test_size_hint_vertical(dock_bar):
     """Test sizeHint for vertical dock."""
     dock_bar.config.position = "left"
-    dock_bar.is_vertical = True
     
     # Mock layout to return predictable values
-    with patch.object(dock_bar, '_compute_layout') as mock_layout:
+    with patch.object(dock_bar, '_compute_layout_vertical') as mock_layout:
         mock_layout.return_value = (400, [], None, None, {})
         
         size = dock_bar.sizeHint()
-        assert size.height() > 0
+        assert size.height() == 400
         # sizeHint returns panel_h + zoom_overflow for width in vertical mode
         assert size.width() == dock_bar.panel_h + dock_bar.zoom_overflow
 

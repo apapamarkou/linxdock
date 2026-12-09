@@ -46,7 +46,7 @@ class TaskManager(QThread):
         try:
             from .desktop_entry import DesktopIndex
             self.desktop_index = DesktopIndex()
-        except Exception as e:
+        except (ImportError, ValueError, OSError) as e:
             logger.warning(f"DesktopIndex unavailable: {e}")
             self.desktop_index = None
 
@@ -195,7 +195,7 @@ class TaskManager(QThread):
                         )
                         if desktop_path:
                             break
-                except Exception as e:
+                except (ValueError, KeyError, AttributeError) as e:
                     logger.debug(f"DesktopIndex.match failed: {e}")
 
             if not desktop_path:

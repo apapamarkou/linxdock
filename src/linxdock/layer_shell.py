@@ -1,8 +1,8 @@
 """LayerShellQt integration for proper Wayland dock positioning."""
 
 import ctypes
-import os
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
     try:
         from PyQt6 import sip
         win_ptr = sip.unwrapinstance(qwindow)
-    except Exception as e:
+    except (ImportError, RuntimeError) as e:
         logger.warning(f"Could not unwrap QWindow: {e}")
         return False
 
@@ -148,7 +148,7 @@ def set_keyboard_interactivity(qwindow, mode: int) -> bool:
     try:
         from PyQt6 import sip
         win_ptr = sip.unwrapinstance(qwindow)
-    except Exception:
+    except (ImportError, RuntimeError):
         return False
 
     get_ptr = _resolve(lib, b"_ZN12LayerShellQt6Window3getEP7QWindow")
@@ -184,7 +184,7 @@ def apply_overlay(qwindow) -> bool:
     try:
         from PyQt6 import sip
         win_ptr = sip.unwrapinstance(qwindow)
-    except Exception as e:
+    except (ImportError, RuntimeError) as e:
         logger.warning(f"apply_overlay: could not unwrap QWindow: {e}")
         return False
 
@@ -251,7 +251,7 @@ def apply_dialog_layer(qwindow, size: tuple[int, int]) -> bool:
     try:
         from PyQt6 import sip
         win_ptr = sip.unwrapinstance(qwindow)
-    except Exception as e:
+    except (ImportError, RuntimeError) as e:
         logger.warning(f"apply_dialog_layer: could not unwrap QWindow: {e}")
         return False
 

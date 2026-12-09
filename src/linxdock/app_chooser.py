@@ -41,7 +41,7 @@ def _xdg_dirs() -> list[tuple[str, str]]:
                         val = line.split("=", 1)[1].strip().strip('"')
                         val = val.replace("$HOME", str(home))
                         return Path(val)
-        except Exception:
+        except (FileNotFoundError, ValueError, IndexError):
             pass
         return home / fallback
 

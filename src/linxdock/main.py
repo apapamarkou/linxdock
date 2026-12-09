@@ -85,7 +85,7 @@ def main():
         os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
         if _set_qt_qpa_platform:
             os.environ.pop("QT_QPA_PLATFORM", None)
-    except Exception as e:
+    except RuntimeError as e:
         logger.error(f"Failed to create QApplication: {e}")
         logger.error("This usually means no display server is available.")
         sys.exit(1)
@@ -124,8 +124,8 @@ def main():
             try:
                 backend.stop()
                 logger.info("Backend cleanup completed")
-            except Exception as e:
-                logger.error(f"Error during backend cleanup: {e}", exc_info=True)
+            except Exception:
+                logger.exception("Error during backend cleanup")
     app.aboutToQuit.connect(_cleanup)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: app.quit())

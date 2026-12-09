@@ -3,9 +3,11 @@
 import logging
 import os
 import shlex
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from xdg import BaseDirectory
 from xdg.DesktopEntry import DesktopEntry
 from xdg.Exceptions import ParsingError
 
@@ -106,6 +108,214 @@ def find_desktop_files(search_dirs: list[str] | None = None) -> list[str]:
     return desktop_files
 
 
+def launch_desktop_file(desktop_path: str, files: list[str] | None = None) -> bool:
+    """Launch a .desktop file using GIO, which handles all field codes correctly.
+
+    Args:
+        desktop_path: Path to .desktop file
+        files: Optional list of file paths or URLs to pass to application
+
+    Returns:
+        True if launch succeeded, False otherwise
+    """
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError:
+        logger.error("PyGObject not available, cannot launch with proper field code handling")
+        return False
+
+    try:
+        desktop_file = Gio.DesktopAppInfo.new_from_filename(desktop_path)
+        if desktop_file is None:
+            logger.error(f"Failed to load desktop file: {desktop_path}")
+            return False
+
+        gfiles = []
+        if files:
+            for file_path in files:
+                if file_path.startswith(("http://", "https://", "ftp://")):
+                    gfiles.append(Gio.File.new_for_uri(file_path))
+                else:
+                    gfiles.append(Gio.File.new_for_path(file_path))
+
+        context = Gio.AppLaunchContext.new()
+        success = desktop_file.launch(gfiles, context)
+
+        if success:
+            logger.info(f"Launched {desktop_path}")
+        else:
+            logger.error(f"Failed to launch {desktop_path}")
+
+        return success
+
+    except GLib.Error as e:
+        logger.error(f"GIO launch error for {desktop_path}: {e}")
+        return False
+    except Exception as e:
+        logger.error(f"Unexpected error launching {desktop_path}: {e}")
+        return False
+
+
+def expand_field_codes(
+    exec_str: str,
+    desktop_path: str,
+    app_name: str,
+    icon_name: str,
+    files: list[str] | None = None
+) -> list[str]:
+    """Expand Desktop Entry field codes according to freedesktop.org spec.
+
+    Args:
+        exec_str: The Exec= value from .desktop file
+        desktop_path: Path to the .desktop file (for %k)
+        app_name: Translated application name (for %c)
+        icon_name: Icon name (for %i)
+        files: List of file paths or URLs to pass
+
+    Returns:
+        List of command arguments ready for subprocess
+    """
+    import re
+
+    # Handle %% -> literal % (use placeholder to avoid double-processing)
+    exec_str = exec_str.replace('%%', '\x00')
+
+    files = files or []
+
+    # %f - single file path (first file only)
+    if '%f' in exec_str:
+        file_arg = files[0] if files else ''
+        exec_str = exec_str.replace('%f', file_arg)
+
+    # %F - list of files (space-separated)
+    if '%F' in exec_str:
+        files_arg = ' '.join(shlex.quote(f) for f in files) if files else ''
+        exec_str = exec_str.replace('%F', files_arg)
+
+    # %u - single URL (first entry)
+    if '%u' in exec_str:
+        url_arg = files[0] if files else ''
+        exec_str = exec_str.replace('%u', url_arg)
+
+    # %U - list of URLs (space-separated)
+    if '%U' in exec_str:
+        urls_arg = ' '.join(shlex.quote(f) for f in files) if files else ''
+        exec_str = exec_str.replace('%U', urls_arg)
+
+    # %i - "--icon <icon_name>" or empty string
+    if '%i' in exec_str:
+        icon_arg = f'--icon {shlex.quote(icon_name)}' if icon_name else ''
+        exec_str = exec_str.replace('%i', icon_arg)
+
+    # %c - translated application name
+    if '%c' in exec_str:
+        exec_str = exec_str.replace('%c', app_name)
+
+    # %k - desktop file location
+    if '%k' in exec_str:
+        exec_str = exec_str.replace('%k', desktop_path)
+
+    # Remove deprecated field codes (%d, %D, %n, %N, %v)
+    for code in ['%d', '%D', '%n', '%N', '%v']:
+        exec_str = exec_str.replace(code, '')
+
+    # Restore literal %
+    exec_str = exec_str.replace('\x00', '%')
+
+    # Strip extra whitespace from removed codes
+    exec_str = re.sub(r' +', ' ', exec_str).strip()
+
+    return shlex.split(exec_str)
+
+
+def launch_desktop_file_manual(desktop_path: str, files: list[str] | None = None) -> bool:
+    """Launch a .desktop file without GIO, using manual field-code expansion.
+
+    Fallback for when PyGObject/GIO is unavailable.  Parses Exec=, Terminal=,
+    and Path= directly from the desktop file, expands field codes via
+    expand_field_codes(), and launches the result with subprocess.Popen.
+
+    Args:
+        desktop_path: Path to the .desktop file.
+        files: Optional list of file paths or URLs to pass to the application.
+
+    Returns:
+        True if the process was started successfully, False otherwise.
+    """
+    try:
+        exec_str = ""
+        terminal = False
+        working_dir: str | None = None
+        app_name = ""
+        icon_name = ""
+
+        with open(desktop_path, encoding="utf-8", errors="replace") as fh:
+            in_desktop_entry = False
+            for line in fh:
+                line = line.rstrip("\n")
+                if line.startswith("["):
+                    in_desktop_entry = line.strip() == "[Desktop Entry]"
+                    continue
+                if not in_desktop_entry:
+                    continue
+                if "=" not in line or line.startswith("#"):
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip()
+                if key == "Exec":
+                    exec_str = value
+                elif key == "Terminal":
+                    terminal = value.lower() in ("true", "1", "yes")
+                elif key == "Path":
+                    working_dir = value if value else None
+                elif key == "Name":
+                    # Only capture unlocalized Name= (no [xx] locale suffix)
+                    if not app_name:
+                        app_name = value
+                elif key == "Icon":
+                    if not icon_name:
+                        icon_name = value
+
+        if not exec_str:
+            logger.error(f"No Exec= found in {desktop_path}")
+            return False
+
+        args = expand_field_codes(exec_str, desktop_path, app_name, icon_name, files)
+
+        if terminal:
+            import shutil
+            terminal_cmd: list[str] = []
+            for term in ("konsole", "gnome-terminal", "xterm", "xfce4-terminal", "alacritty"):
+                if shutil.which(term):
+                    if term == "gnome-terminal":
+                        terminal_cmd = [term, "--"]
+                    else:
+                        terminal_cmd = [term, "-e"]
+                    break
+            if not terminal_cmd:
+                logger.error("No terminal emulator found for Terminal=true application")
+                return False
+            args = terminal_cmd + args
+
+        subprocess.Popen(
+            args,
+            cwd=working_dir,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        logger.info(f"Launched via manual fallback: {args[0]}")
+        return True
+
+    except FileNotFoundError:
+        logger.error(f"Desktop file not found: {desktop_path}")
+        return False
+    except Exception as e:
+        logger.error(f"Manual launch failed for {desktop_path}: {e}")
+        return False
+
+
 _FLATPAK_DIRS = [
     "/var/lib/flatpak/exports/share/applications",
     str(Path.home() / ".local/share/flatpak/exports/share/applications"),
@@ -135,12 +345,18 @@ class DesktopIndex:
         # (higher-priority) entries overwrite earlier ones.  User files in
         # ~/.local/share/applications therefore always win over system files
         # for the same key.
-        dirs = [
-            "/usr/share/applications",
-            "/usr/local/share/applications",
-        ] + _FLATPAK_DIRS + [
-            str(Path.home() / ".local/share/applications"),
-        ]
+        
+        # Build directory list from XDG data dirs
+        dirs = []
+        for data_dir in BaseDirectory.xdg_data_dirs:
+            app_dir = str(Path(data_dir) / "applications")
+            if app_dir not in dirs:
+                dirs.append(app_dir)
+        
+        # Add flatpak directories
+        for flatpak_dir in _FLATPAK_DIRS:
+            if flatpak_dir not in dirs:
+                dirs.append(flatpak_dir)
 
         # Collect all paths while preserving per-directory order; deduplicate
         # across directories (a file that appears in two dirs is kept once,
@@ -215,7 +431,7 @@ class DesktopIndex:
                     name = entry.getName() or ""
                     if name:
                         self.by_name[name.lower()] = path
-            except Exception:
+            except (ValueError, KeyError, OSError):
                 pass
 
         logger.debug(
@@ -243,8 +459,7 @@ class DesktopIndex:
         c = cls.lower() if cls else ""
         r = resource_name.lower() if resource_name else ""
         # KWin's desktopFileName may come with or without the .desktop suffix
-        if d.endswith(".desktop"):
-            d = d[: -len(".desktop")]
+        d = d.removesuffix(".desktop")
 
         for key, index in [
             (d, self.by_basename),

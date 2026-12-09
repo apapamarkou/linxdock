@@ -1,7 +1,6 @@
 """Folder icon with popup grid."""
 
 import logging
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,16 +18,13 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QColor, QDrag, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QApplication,
     QFileIconProvider,
     QGraphicsOpacityEffect,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QMenu,
     QScrollArea,
     QSizePolicy,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -137,9 +133,9 @@ def _drag_file_from_overlay(source_widget: QWidget, file_path: Path, pixmap) -> 
     fires or via a short single-shot timer.  This unblocks the drop target
     (file manager, etc.) without invalidating the drag session at startup.
     """
-    from .overlay_popup import OverlayPopup
-    from PyQt6.QtWidgets import QApplication
     from PyQt6.QtCore import QTimer
+
+    from .overlay_popup import OverlayPopup
 
     # Find the OverlayPopup ancestor (if any).
     overlay: OverlayPopup | None = None
@@ -308,6 +304,7 @@ class FolderIcon(QWidget):
             # In-process dialogs open fullscreen under layer-shell; use a
             # clean child process instead.
             import json
+
             from .dialog_runner import spawn_dialog
 
             def _add_result(path):
@@ -383,12 +380,10 @@ class FolderIcon(QWidget):
 
         if desktop_path:
             dock_bar = self._dock_bar()
-            if dock_bar is not None:
-                # If the app is already in this folder, skip.
-                if desktop_path not in self.children:
-                    dock_bar.add_app_to_folder(self.name, desktop_path)
-                    self.children = dock_bar.config.pinned_folders[self.name]
-                    logger.info("Dropped '%s' into folder '%s'", desktop_path, self.name)
+            if dock_bar is not None and desktop_path not in self.children:
+                dock_bar.add_app_to_folder(self.name, desktop_path)
+                self.children = dock_bar.config.pinned_folders[self.name]
+                logger.info("Dropped '%s' into folder '%s'", desktop_path, self.name)
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1065,7 +1060,7 @@ class _OpenFinderBtn(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         s = self.width()
-        r = s / 2
+        s / 2
 
         # Circle background
         bg = QColor(60, 60, 80, 220) if not self._hovered else QColor(90, 90, 130, 255)
@@ -1143,7 +1138,6 @@ class _ArcFanWidget(QWidget):
 
     def _precompute(self):
         """Work out canvas size and store per-row geometry."""
-        import math
         from PyQt6.QtGui import QFont, QFontMetrics
 
         base_s  = self._base_icon_size
@@ -1162,7 +1156,7 @@ class _ArcFanWidget(QWidget):
             return text + "…"
 
         n_files = len(self._files)
-        n_rows  = n_files + 1   # +1 header
+        n_files + 1   # +1 header
 
         # Base icon column right edge at bottom (i=0, shift=0, full scale)
         base_icon_right = _FAN_LABEL_MAX_W + _FAN_ICON_GAP + base_s
@@ -1175,7 +1169,6 @@ class _ArcFanWidget(QWidget):
 
         # Build rows bottom-to-top; accumulate total_h with scaled row heights
         self._rows = []
-        y_cursor = 0   # grows upward; we'll flip at the end
 
         rows_tmp = []
 
@@ -1255,7 +1248,6 @@ class _ArcFanWidget(QWidget):
     # ── painting ─────────────────────────────────────────────────────────────
 
     def paintEvent(self, event):
-        import math
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -1267,13 +1259,12 @@ class _ArcFanWidget(QWidget):
         p.end()
 
     def _paint_row(self, p: QPainter, row: dict, hovered: bool):
-        import math
         y     = row["y"]
         rh    = row["row_h"]
         s     = row["icon_s"]
         lw    = row["label_w"]
         rot   = row["rot_deg"]
-        sc    = row["scale"]
+        row["scale"]
         il    = row["icon_left"]
         label = row["label_text"]
         is_hdr = row["type"] == "header"
@@ -1733,7 +1724,7 @@ class HomeDirFolderIcon(QWidget):
                 # Anchor at the dock icon's right edge so OverlayPopup places
                 # the fan's icon column directly above the dock folder icon.
                 offset = content._fan_icon_right_offset
-                anchor_local = QPoint(
+                QPoint(
                     self.width() - (offset - content.width()),
                     self.rect().center().y()
                 )
@@ -1859,7 +1850,7 @@ class HomeDirFolderIcon(QWidget):
                         shutil.copy2(str(src_path), str(dst_path))
                     logger.info("Copied %s → %s", src_path, dst_path)
                 copied.append(str(dst_path))
-            except Exception as exc:
+            except (OSError, shutil.Error) as exc:
                 logger.error("Drop copy/move failed for %s: %s", src, exc)
 
         if copied:

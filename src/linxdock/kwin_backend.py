@@ -125,7 +125,7 @@ class _KWinDBusObject(QObject):
     def WindowsChanged(self, json_str: str):
         try:
             self.windows_changed.emit(json_str)
-        except Exception as e:
+        except (RuntimeError, ValueError) as e:
             logger.error(f"WindowsChanged slot error: {e}")
 
 
@@ -170,11 +170,11 @@ class KWinBackend(QObject):
         self._unload_script(_ACTIVATE_PLUGIN)
         try:
             self._register_service()
-        except Exception as e:
+        except (RuntimeError, OSError) as e:
             logger.warning(f"KWinBackend: D-Bus registration failed: {e}")
         try:
             self._load_monitor()
-        except Exception as e:
+        except (RuntimeError, ValueError, OSError) as e:
             logger.warning(f"KWinBackend: monitor load failed: {e}")
         # Keep trying to own the delivery name — it may be held briefly by
         # a previous dock instance at startup. Once we own it, re-arm the
@@ -199,7 +199,7 @@ class KWinBackend(QObject):
                 )
                 try:
                     self._load_monitor()
-                except Exception as e:
+                except (RuntimeError, ValueError, OSError) as e:
                     logger.warning(f"KWinBackend: monitor re-arm failed: {e}")
             # else: name still held elsewhere — keep retrying
         elif not got:
@@ -212,11 +212,11 @@ class KWinBackend(QObject):
         self._service_retry_timer.stop()
         try:
             self._unload_script(_MONITOR_PLUGIN)
-        except Exception as e:
+        except (RuntimeError, OSError) as e:
             logger.debug(f"stop unload monitor: {e}")
         try:
             self._unload_script(_ACTIVATE_PLUGIN)
-        except Exception as e:
+        except (RuntimeError, OSError) as e:
             logger.debug(f"stop unload activate: {e}")
         if self._registered:
             self._bus.unregisterObject(_PATH)
@@ -277,7 +277,7 @@ class KWinBackend(QObject):
             gen = self._oneshot_gen
             QTimer.singleShot(1500, lambda: self._finish_oneshot(gen, tmp))
             return True
-        except Exception as e:
+        except (RuntimeError, ValueError, OSError) as e:
             logger.error(f"KWinBackend window control for {window_id}: {e}")
             return False
 
@@ -442,5 +442,5 @@ class KWinBackend(QObject):
                 f"KWinBackend: {len(windows)} windows tracked, "
                 f"{len(apps)} matched to desktop entries"
             )
-        except Exception as e:
+        except (ValueError, json.JSONDecodeError, KeyError) as e:
             logger.error(f"KWinBackend._on_raw: {e}")

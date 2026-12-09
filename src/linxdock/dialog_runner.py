@@ -252,14 +252,14 @@ def spawn_dialog(dialog: str, args: "list[str] | None" = None,
                 if line.startswith("{"):
                     result = _json.loads(line).get("result")
                     break
-        except Exception as e:
+        except (ValueError, json.JSONDecodeError, OSError) as e:
             logger.error(f"spawn_dialog: bad child output: {e}")
         if exit_code != 0:
             logger.warning(f"dialog_runner {dialog} exited with {exit_code}")
         if on_result is not None:
             try:
                 on_result(result)
-            except Exception as e:
+            except (TypeError, ValueError, RuntimeError) as e:
                 logger.error(f"spawn_dialog on_result: {e}")
         if on_finished is not None:
             on_finished(exit_code)

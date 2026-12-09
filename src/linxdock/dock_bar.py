@@ -2,7 +2,7 @@
 
 import logging
 
-from PyQt6.QtCore import QRect, QSize, Qt, QTimer, QEasingCurve
+from PyQt6.QtCore import QEasingCurve, QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor, QCursor, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
@@ -117,6 +117,11 @@ class DockBar(QWidget):
     # ------------------------------------------------------------------ #
     #  Geometry helpers
     # ------------------------------------------------------------------ #
+
+    @property
+    def is_vertical(self) -> bool:
+        """Check if dock is in vertical orientation."""
+        return self.config.position in ("left", "right")
 
     @property
     def panel_h(self) -> int:
@@ -279,6 +284,81 @@ class DockBar(QWidget):
 
         return panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map
 
+    def _compute_layout_vertical(self, scales: list[float]) -> tuple:
+        """
+        Vertical layout version. Returns (panel_h, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map).
+        panel_coords: y=0 is top edge of panel.
+        
+        Similar logic to _compute_layout but operates in vertical dimension.
+        """
+        slots = self._icon_slots()
+        base = self._base
+        sp = self._spacing
+        pad = self._pad
+
+        # Build slot_heights excluding the dragged icon
+        slot_heights: list[int] = []
+        real_slot_map: list[int] = []
+        for i, (icon, sc) in enumerate(zip(slots, scales)):
+            is_dragged = (
+                self._dragged_desktop_path is not None
+                and hasattr(icon, "app_entry")
+                and icon.app_entry.desktop_path == self._dragged_desktop_path
+            )
+            if is_dragged:
+                continue
+            slot_heights.append(max(1, int(self._slot_width(icon) * sc)))
+            real_slot_map.append(i)
+
+        def _find_insert_at(ghost_index: int) -> int:
+            pinned_app_count = 0
+            for j, orig_i in enumerate(real_slot_map):
+                if orig_i == -1:
+                    continue
+                if pinned_app_count >= ghost_index:
+                    return j
+                orig_icon = slots[orig_i]
+                if hasattr(orig_icon, "app_entry") and orig_icon in self.pinned_icons:
+                    pinned_app_count += 1
+            return len(slot_heights)
+
+        ghost_slot_pos = -1
+        ghost_prev_slot_pos = -1
+
+        # Inject closing previous ghost slot
+        prev_h = int(self._ghost_prev_slot_width)
+        if (prev_h > 0
+                and self._ghost_prev_index >= 0
+                and self._ghost_prev_index != self._ghost_index):
+            insert_at = _find_insert_at(self._ghost_prev_index)
+            slot_heights.insert(insert_at, prev_h)
+            real_slot_map.insert(insert_at, -1)
+            ghost_prev_slot_pos = insert_at
+
+        # Inject current ghost slot
+        ghost_h = int(self._ghost_slot_width)
+        if ghost_h > 0:
+            insert_at = _find_insert_at(self._ghost_index)
+            slot_heights.insert(insert_at, ghost_h)
+            real_slot_map.insert(insert_at, -1)
+            ghost_slot_pos = insert_at
+
+        icons_h = sum(slot_heights) + sp * max(len(slot_heights) - 1, 0)
+
+        # Trash always base size, separated by a larger gap
+        trash_gap = sp * 3
+        trash_h = base
+        panel_h = pad + icons_h + trash_gap + trash_h + pad
+
+        # Centre y of each slot (in panel coords)
+        centers: list[int] = []
+        y = pad
+        for h in slot_heights:
+            centers.append(y + h // 2)
+            y += h + sp
+
+        return panel_h, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map
+
     def _panel_left(self, panel_w: int) -> int:
         """X position of panel left edge within the full-width widget."""
         return (self.width() - panel_w) // 2
@@ -332,7 +412,7 @@ class DockBar(QWidget):
     def _place_hit_widgets(self):
         """Position icon widgets (shown but transparent) for hit-testing."""
         slots = self._icon_slots()
-        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset
         base = self._base
@@ -431,7 +511,7 @@ class DockBar(QWidget):
         if not self.config.zoom_enabled:
             return
         slots = self._icon_slots()
-        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
 
         # cursor in panel coords
@@ -530,9 +610,7 @@ class DockBar(QWidget):
                 elif not icon.app_entry.is_running and icon.app_entry.exec_cmd:
                     logger.info(f"Launching {icon.app_entry.name}")
                     icon.launch_app()
-            elif isinstance(icon, FolderIcon):
-                icon.toggle_popup()
-            elif isinstance(icon, HomeDirFolderIcon):
+            elif isinstance(icon, (FolderIcon, HomeDirFolderIcon)):
                 icon.toggle_popup()
             elif isinstance(icon, TrashIcon):
                 icon.open_trash()
@@ -547,9 +625,7 @@ class DockBar(QWidget):
                 menu = create_icon_context_menu(icon, icon)
                 if menu is not None:
                     menu.exec(event.globalPosition().toPoint())
-            elif isinstance(icon, FolderIcon):
-                icon.mouseReleaseEvent(event)
-            elif isinstance(icon, HomeDirFolderIcon):
+            elif isinstance(icon, (FolderIcon, HomeDirFolderIcon)):
                 icon.mouseReleaseEvent(event)
             elif isinstance(icon, TrashIcon):
                 icon._show_context_menu(event.globalPosition().toPoint())
@@ -567,14 +643,13 @@ class DockBar(QWidget):
         Returns an AppIcon, FolderIcon, TrashIcon, or None.
         """
         # Check trash first (it has its own placed geometry)
-        if y is not None and self.trash_icon:
-            if self.trash_icon.geometry().contains(x, y):
-                return self.trash_icon
+        if y is not None and self.trash_icon and self.trash_icon.geometry().contains(x, y):
+            return self.trash_icon
 
         slots = self._icon_slots()
         if not slots:
             return None
-        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, _ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         if x < pl or x > pl + panel_w:
             return None
@@ -611,7 +686,7 @@ class DockBar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
         slots = self._icon_slots()
-        panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
+        panel_w, centers, ghost_slot_pos, _ghost_prev_slot_pos, real_slot_map = self._compute_layout(self._scales)
         pl = self._panel_left(panel_w)
         py = self.panel_y_offset  # top of panel within widget
         base = self._base
@@ -841,8 +916,12 @@ class DockBar(QWidget):
     # ------------------------------------------------------------------ #
 
     def sizeHint(self):
-        panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout([1.0] * len(self._icon_slots()))
-        return QSize(panel_w, self.panel_h + self.zoom_overflow)
+        if self.is_vertical:
+            panel_h, _, _gsp, _pgsp, _rsm = self._compute_layout_vertical([1.0] * len(self._icon_slots()))
+            return QSize(self.panel_h + self.zoom_overflow, panel_h)
+        else:
+            panel_w, _, _gsp, _pgsp, _rsm = self._compute_layout([1.0] * len(self._icon_slots()))
+            return QSize(panel_w, self.panel_h + self.zoom_overflow)
 
     # ------------------------------------------------------------------ #
     #  Running apps
@@ -1038,7 +1117,7 @@ class DockBar(QWidget):
         
     def _animate_reorder(self):
         """Smoothly animate icon positions after reordering."""
-        from PyQt6.QtCore import QPropertyAnimation, QParallelAnimationGroup, QPoint
+        from PyQt6.QtCore import QParallelAnimationGroup, QPropertyAnimation
         
         # Store current positions
         old_positions = {}
@@ -1147,9 +1226,10 @@ class DockBar(QWidget):
                         break
                 if ghost_pixmap is None:
                     # Try to load the icon from the desktop file directly
+                    from PyQt6.QtCore import QSize
+
                     from .desktop_entry import parse_desktop_file
                     from .icon_theme import get_icon
-                    from PyQt6.QtCore import QSize
                     entry = parse_desktop_file(dp)
                     if entry:
                         ghost_pixmap = get_icon(entry.icon_name, self.config.icon_size).pixmap(

@@ -1,7 +1,9 @@
 """Tests for application cleanup during shutdown."""
 
 import logging
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
+
+logger = logging.getLogger(__name__)
 
 
 def test_cleanup_catches_backend_exceptions():
@@ -27,9 +29,9 @@ def test_cleanup_catches_backend_exceptions():
         if backend is not None:
             try:
                 backend.stop()
-            except Exception as e:
+            except RuntimeError as e:
                 # This should catch the exception
-                logging.error(f"Error during backend cleanup: {e}")
+                logger.error(f"Error during backend cleanup: {e}")
     
     # Execute cleanup - should not raise
     _cleanup()
@@ -62,8 +64,8 @@ def test_cleanup_idempotent():
         if backend is not None:
             try:
                 backend.stop()
-            except Exception:
-                pass
+            except RuntimeError:
+                logger.debug("Backend stop failed during idempotency test")
     
     # Call cleanup multiple times
     _cleanup()
@@ -91,8 +93,8 @@ def test_cleanup_with_no_backend():
         if backend is not None:
             try:
                 backend.stop()
-            except Exception:
-                pass
+            except RuntimeError:
+                logger.debug("Backend stop failed during no-backend test")
     
     # Should not raise
     _cleanup()
@@ -106,7 +108,6 @@ def test_cleanup_prevents_abouttoquit_abort():
     aboutToQuit signal handler, PyQt6 would abort the process.
     With the try-except wrapper, exceptions are caught and logged.
     """
-    import logging
     from unittest.mock import Mock
     
     # Create a mock logger to capture error messages
@@ -132,7 +133,7 @@ def test_cleanup_prevents_abouttoquit_abort():
         if backend is not None:
             try:
                 backend.stop()
-            except Exception as e:
+            except (AttributeError, RuntimeError) as e:
                 # Exception is caught here - PyQt6 won't abort
                 exception_caught = True
                 mock_logger.error(f"Error during backend cleanup: {e}")
@@ -150,8 +151,9 @@ def test_cleanup_prevents_abouttoquit_abort():
 
 def test_kwin_backend_stop_idempotency():
     """Test that KWinBackend.stop() can be called multiple times safely."""
-    from linxdock.kwin_backend import KWinBackend
     from unittest.mock import Mock
+
+    from linxdock.kwin_backend import KWinBackend
     
     # Create a real KWinBackend instance with mocked desktop_index
     mock_index = Mock()

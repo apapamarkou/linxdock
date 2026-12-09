@@ -1,6 +1,6 @@
 """Tests for KWinBackend."""
 
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 
 def test_kwin_backend_no_wait_method():

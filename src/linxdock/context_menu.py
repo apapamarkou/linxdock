@@ -2,9 +2,6 @@
 
 import logging
 import os
-import shlex
-import subprocess
-from subprocess import SubprocessError
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon
@@ -287,7 +284,7 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         
         # Desktop actions (issue #4)
         for action_name, exec_cmd in app.actions.items():
-            items.append((action_name, lambda checked=False, cmd=exec_cmd: launch_action_cmd(cmd), True))
+            items.append((action_name, lambda checked=False, dp=app.desktop_path, an=action_name, cmd=exec_cmd: launch_action_cmd(dp, an, cmd), True))
         if app.actions:
             items.append(_SEP)
         
@@ -330,7 +327,7 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
     # Desktop actions (issue #4)
     for action_name, exec_cmd in app.actions.items():
         action = menu.addAction(action_name)
-        action.triggered.connect(lambda checked, cmd=exec_cmd: launch_action_cmd(cmd))
+        action.triggered.connect(lambda checked, dp=app.desktop_path, an=action_name, cmd=exec_cmd: launch_action_cmd(dp, an, cmd))
     if app.actions:
         menu.addSeparator()
     
@@ -414,6 +411,7 @@ def _add_application(parent):
     if layer_shell_active():
         # Wayland+layer-shell: in-process dialogs would open fullscreen.
         import json
+
         from .dialog_runner import spawn_dialog
 
         def _pin_result(path):
@@ -439,6 +437,7 @@ def _add_folder(parent):
     from .layer_shell import layer_shell_active
     if layer_shell_active():
         import json
+
         from .dialog_runner import spawn_dialog
 
         def _folder_result(path):
@@ -565,12 +564,45 @@ def open_preferences_dialog(dock_bar, parent):
     dlg.activateWindow()
 
 
-def launch_action_cmd(cmd: str):
-    """Launch desktop action command (child never inherits layer-shell env vars)."""
+def launch_action_cmd(desktop_path: str, action_name: str, action_exec: str):
+    """Launch a desktop action (e.g., 'New Window') using GIO.
+
+    Args:
+        desktop_path: Path to .desktop file
+        action_name: Name of the action
+        action_exec: Exec command for the action
+    """
+    from .desktop_entry import launch_desktop_file
+
+    logger.info(f"Launching action '{action_name}' for {desktop_path}")
+
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.desktop', delete=False) as f:
+        with open(desktop_path, 'r') as orig:
+            content = orig.read()
+
+        lines = content.split('\n')
+        entry_lines = []
+        in_entry = False
+        for line in lines:
+            if line.strip() == '[Desktop Entry]':
+                in_entry = True
+            elif line.strip().startswith('['):
+                in_entry = False
+
+            if in_entry and line.startswith('Exec='):
+                entry_lines.append(f'Exec={action_exec}')
+            elif in_entry:
+                entry_lines.append(line)
+
+        f.write('\n'.join(entry_lines))
+        temp_path = f.name
+
     try:
-        for field_code in [" %f", " %F", " %u", " %U", " %i", " %c", " %k"]:
-            cmd = cmd.replace(field_code, "")
-        subprocess.Popen(shlex.split(cmd), env=_clean_env())
-        logger.info(f"Launched action: {cmd}")
-    except (SubprocessError, OSError) as e:
-        logger.error(f"Failed to launch action: {e}")
+        success = launch_desktop_file(temp_path)
+        if not success:
+            logger.error(f"Failed to launch action '{action_name}'")
+    finally:
+        Path(temp_path).unlink(missing_ok=True)

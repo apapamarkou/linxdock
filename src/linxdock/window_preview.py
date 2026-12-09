@@ -50,7 +50,7 @@ def capture_window_thumbnail(
         )
         painter.end()
         return pixmap
-    except Exception as e:
+    except (RuntimeError, ValueError) as e:
         logger.debug(f"capture_window_thumbnail({window_id}): {e}")
         return None
 

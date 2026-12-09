@@ -126,23 +126,52 @@ class AppIcon(QWidget):
         if self.parent():
             self.parent().update()
 
-    def launch_app(self):
-        """Launch the application."""
-        if not self.app_entry.exec_cmd:
-            logger.warning(f"No Exec command for {self.app_entry.name}")
+    def launch_app(self, files: list[str] | None = None):
+        """Launch the application, optionally with files."""
+        from .desktop_entry import launch_desktop_file
+
+        if self.app_entry.is_folder:
+            logger.warning("Cannot launch folder directly")
             return
-        cmd = self.app_entry.exec_cmd
-        for field_code in [" %f", " %F", " %u", " %U", " %i", " %c", " %k"]:
-            cmd = cmd.replace(field_code, "")
+
+        logger.info(f"Launching {self.app_entry.name}")
+
+        success = launch_desktop_file(self.app_entry.desktop_path, files)
+
+        if not success:
+            logger.warning("GIO launch failed, trying fallback method")
+            self._launch_fallback()
+
+        if success and self.config.bounce_on_launch:
+            self.start_bounce()
+
+    def _launch_fallback(self):
+        """Fallback launch using manual field-code expansion (no GIO required)."""
+        from .desktop_entry import launch_desktop_file_manual
+
+        desktop_path = self.app_entry.desktop_path
+        if desktop_path:
+            success = launch_desktop_file_manual(desktop_path)
+            if success:
+                return
+
+        # Last-resort: strip field codes and exec directly
+        exec_cmd = self.app_entry.exec_cmd
+        for code in ['%f', '%F', '%u', '%U', '%d', '%D', '%n', '%N', '%i', '%c', '%k', '%v']:
+            exec_cmd = exec_cmd.replace(f' {code}', '')
+            exec_cmd = exec_cmd.replace(code, '')
+
         try:
-            env = os.environ.copy()
-            env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
-            subprocess.Popen(shlex.split(cmd), env=env)
-            logger.info(f"Launched {self.app_entry.name}: {cmd}")
-            if self.config.bounce_on_launch:
-                self.start_bounce()
-        except (SubprocessError, OSError) as e:
-            logger.error(f"Failed to launch {self.app_entry.name}: {e}")
+            args = shlex.split(exec_cmd)
+            subprocess.Popen(
+                args,
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            logger.info(f"Launched via fallback: {args[0]}")
+        except Exception as e:
+            logger.error(f"Fallback launch failed: {e}")
 
     def start_bounce(self):
         """Start bounce animation."""
@@ -269,8 +298,8 @@ class AppIcon(QWidget):
         # If the cursor left while the grace period was running the leave was
         # suppressed.  Now that grace has expired, check whether the cursor is
         # still over this icon and hide the preview if it isn't.
+        from PyQt6.QtCore import QPoint, QRect
         from PyQt6.QtGui import QCursor
-        from PyQt6.QtCore import QRect, QPoint
         global_cursor = QCursor.pos()
         icon_global_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
         if not icon_global_rect.contains(global_cursor):
@@ -420,8 +449,8 @@ class AppIcon(QWidget):
         # we must NOT cancel the timer or destroy the preview, otherwise we enter a
         # 500ms reset loop where: popup opens → leave fires → popup destroyed →
         # enter fires → popup opens → …
+        from PyQt6.QtCore import QPoint, QRect
         from PyQt6.QtGui import QCursor
-        from PyQt6.QtCore import QRect, QPoint
         global_cursor = QCursor.pos()
         icon_global_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
         if icon_global_rect.contains(global_cursor):

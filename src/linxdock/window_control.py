@@ -26,7 +26,7 @@ def _backend_call(name: str, window_id) -> bool:
         return False
     try:
         return bool(getattr(window_backend, name)(window_id))
-    except Exception as e:
+    except (AttributeError, RuntimeError) as e:
         logger.error(f"window_backend.{name} failed: {e}")
         return False
 
@@ -60,16 +60,16 @@ def activate_window(window_id, timestamp=None) -> bool:
             return result
         except TypeError:
             # Backend doesn't support timestamp parameter (old code)
-            logger.info(f"activate_window: backend doesn't support timestamp, trying without it")
+            logger.info("activate_window: backend doesn't support timestamp, trying without it")
             try:
                 result = bool(window_backend.activate(window_id))
                 logger.info(f"activate_window: backend.activate (no timestamp) returned {result}")
                 return result
-            except Exception as e:
-                logger.error(f"window_backend.activate failed: {e}", exc_info=True)
+            except Exception:
+                logger.exception("window_backend.activate failed")
                 return False
-        except Exception as e:
-            logger.error(f"window_backend.activate failed: {e}", exc_info=True)
+        except Exception:
+            logger.exception("window_backend.activate failed")
             return False
 
     # X11 path
@@ -95,7 +95,7 @@ def activate_window(window_id, timestamp=None) -> bool:
         display.close()
         logger.debug(f"activate_window X11: {window_id} (timestamp={ts})")
         return True
-    except Exception as e:
+    except (OSError, ValueError, RuntimeError) as e:
         logger.error(f"activate_window X11 failed for {window_id}: {e}")
         return False
 
@@ -125,7 +125,7 @@ def minimize_window(window_id) -> bool:
         display.close()
         logger.debug(f"minimize_window X11: {window_id}")
         return True
-    except Exception as e:
+    except (OSError, ValueError, RuntimeError) as e:
         logger.error(f"minimize_window X11 failed for {window_id}: {e}")
         return False
 
@@ -154,7 +154,7 @@ def close_window(window_id) -> bool:
         display.close()
         logger.debug(f"close_window X11: {window_id}")
         return True
-    except Exception as e:
+    except (OSError, ValueError, RuntimeError) as e:
         logger.error(f"close_window X11 failed for {window_id}: {e}")
         return False
 
@@ -167,7 +167,7 @@ def get_active_window_id():
     if window_backend is not None:
         try:
             return window_backend.get_active_window()
-        except Exception as e:
+        except (AttributeError, RuntimeError) as e:
             logger.error(f"window_backend.get_active_window failed: {e}")
             return None
 
@@ -183,7 +183,7 @@ def get_active_window_id():
         if prop and prop.value:
             wid = int(prop.value[0])
             return wid if wid != 0 else None
-    except Exception as e:
+    except (OSError, ValueError, TypeError, AttributeError) as e:
         logger.debug(f"get_active_window_id failed: {e}")
     return None
 

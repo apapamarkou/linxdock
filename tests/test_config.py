@@ -1,6 +1,12 @@
 """Tests for config module."""
 
-from linxdock.config import DockConfig, get_default_config, load_config, save_config, validate_config
+from linxdock.config import (
+    DockConfig,
+    get_default_config,
+    load_config,
+    save_config,
+    validate_config,
+)
 
 
 def test_default_config():

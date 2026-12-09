@@ -15,8 +15,8 @@ from .layer_shell import apply_layer_shell
 from .task_manager import TaskManager
 
 try:
-    import dbus
-    HAS_DBUS = True
+    from importlib.util import find_spec
+    HAS_DBUS = find_spec("dbus") is not None
 except ImportError:
     HAS_DBUS = False
 
@@ -37,7 +37,7 @@ class DockWindow(QWidget):
         # Apply layer-shell before first show() — properties are read at surface creation
         if self.use_layer_shell:
             self.winId()  # force native QWindow creation so windowHandle() is not None
-            panel_h, zoom_overflow, win_h = self._dock_sizes()
+            panel_h, _zoom_overflow, win_h = self._dock_sizes()
             ok = apply_layer_shell(
                 self.windowHandle(),
                 self.config.position,
@@ -75,7 +75,7 @@ class DockWindow(QWidget):
         if self.dbus_service:
             try:
                 self.dbus_service.DockReady()
-            except Exception:
+            except (AttributeError, RuntimeError):
                 pass
 
         if self.screen():
@@ -84,6 +84,7 @@ class DockWindow(QWidget):
         # Watch the config file so Preferences (run as a child process on
         # Wayland+layer-shell) is applied live when it saves.
         from PyQt6.QtCore import QFileSystemWatcher
+
         from .config import get_config_path
         self._config_watcher = QFileSystemWatcher([str(get_config_path())], self)
         self._config_reload_timer = QTimer(self)
@@ -101,6 +102,7 @@ class DockWindow(QWidget):
 
     def _reload_config_if_changed(self):
         from dataclasses import asdict
+
         from .config import load_config
 
         try:
@@ -127,7 +129,7 @@ class DockWindow(QWidget):
             window_control.window_backend = self.kwin_backend
             self.kwin_backend.start()
             logger.info("KWinBackend started for KDE Wayland")
-        except Exception as e:
+        except RuntimeError as e:
             logger.warning(f"KWinBackend failed to start: {e}; falling back to TaskManager")
             self.kwin_backend = None
             self.task_manager = TaskManager(self)
@@ -211,11 +213,10 @@ class DockWindow(QWidget):
         On Wayland, setMask translates to wl_surface.set_input_region so the
         transparent areas outside the panel pass clicks through to windows below.
         """
-        from PyQt6.QtGui import QGuiApplication
         screen = self.screen() or QApplication.primaryScreen()
         if not screen:
             return
-        _, zoom_overflow, win_h = self._dock_sizes()
+        _, _zoom_overflow, win_h = self._dock_sizes()
         screen_w = screen.geometry().width()
 
         panel_w, _, _gsp, _pgsp, _rsm = self.dock_bar._compute_layout([1.0] * len(self.dock_bar._icon_slots()))
@@ -242,7 +243,7 @@ class DockWindow(QWidget):
                  f"0, 0, 0, {panel_h}, 0, 0, 0, 0, 0, 0, {x0}, {x1}"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError) as e:
             logger.debug(f"strut failed: {e}")
 
     def _on_running_apps_changed(self, apps):
