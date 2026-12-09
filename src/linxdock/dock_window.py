@@ -90,6 +90,7 @@ class DockWindow(QWidget):
 
         from .config import get_config_path
 
+        self._saving_config = False
         self._config_watcher = QFileSystemWatcher([str(get_config_path())], self)
         self._config_reload_timer = QTimer(self)
         self._config_reload_timer.setSingleShot(True)
@@ -97,6 +98,9 @@ class DockWindow(QWidget):
         self._config_watcher.fileChanged.connect(self._on_config_file_changed)
 
     def _on_config_file_changed(self, _path: str):
+        if self._saving_config:
+            logger.debug("Config file changed during save, skipping reload")
+            return
         # Re-add (the file may have been replaced) and debounce
         from .config import get_config_path
 
@@ -397,3 +401,18 @@ class DockWindow(QWidget):
         # aboutToQuit signal to avoid calling it multiple times
 
         super().closeEvent(event)
+
+    def _save_config_internal(self, config=None) -> bool:
+        """Save config with _saving_config flag set to suppress the reload loop.
+
+        Sets the flag before writing so the QFileSystemWatcher callback ignores
+        the resulting file-change event, then clears it in a finally block.
+        """
+        from .config import save_config
+
+        cfg = config if config is not None else self.config
+        self._saving_config = True
+        try:
+            return save_config(cfg)
+        finally:
+            self._saving_config = False

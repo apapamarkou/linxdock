@@ -114,6 +114,21 @@ class DockBar(QWidget):
 
         self.load_icons()
 
+    def _save_config(self) -> bool:
+        """Save config, routing through DockWindow._save_config_internal() when
+        available so that the _saving_config flag suppresses the reload loop.
+        Falls back to the standalone save_config() when there is no DockWindow
+        parent (e.g. unit tests).
+        """
+        from .dock_window import DockWindow
+
+        p = self.parent()
+        if isinstance(p, DockWindow):
+            return p._save_config_internal(self.config)
+        from .config import save_config
+
+        return save_config(self.config)
+
     # ------------------------------------------------------------------ #
     #  Geometry helpers
     # ------------------------------------------------------------------ #
@@ -1089,18 +1104,14 @@ class DockBar(QWidget):
         else:
             self.config.pinned_apps.insert(index, desktop_path)
 
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def unpin_app(self, desktop_path: str):
         if desktop_path not in self.config.pinned_apps:
             return
         self.config.pinned_apps.remove(desktop_path)
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def add_separator(self, index: int | None = None):
@@ -1109,9 +1120,7 @@ class DockBar(QWidget):
             self.config.pinned_apps.append(SEPARATOR_TOKEN)
         else:
             self.config.pinned_apps.insert(index, SEPARATOR_TOKEN)
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def add_folder(self, name: str, children: list[str] | None = None):
@@ -1123,9 +1132,7 @@ class DockBar(QWidget):
                 n += 1
             name = f"{name} {n}"
         self.config.pinned_folders[name] = children
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def remove_folder(self, name: str):
@@ -1133,9 +1140,7 @@ class DockBar(QWidget):
         if name not in self.config.pinned_folders:
             return
         del self.config.pinned_folders[name]
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def add_home_folder(self, folder_path: str):
@@ -1143,9 +1148,7 @@ class DockBar(QWidget):
         if folder_path in self.config.pinned_home_folders:
             return
         self.config.pinned_home_folders.append(folder_path)
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def remove_home_folder(self, folder_path: str):
@@ -1154,9 +1157,7 @@ class DockBar(QWidget):
             return
         self.config.pinned_home_folders.remove(folder_path)
         self.config.home_folder_views.pop(folder_path, None)
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def add_app_to_folder(self, folder_name: str, desktop_path: str):
@@ -1166,9 +1167,7 @@ class DockBar(QWidget):
         if desktop_path in self.config.pinned_folders[folder_name]:
             return
         self.config.pinned_folders[folder_name].append(desktop_path)
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
         self._rebuild()
 
     def reorder_pinned_app(self, desktop_path: str, new_index: int):
@@ -1192,9 +1191,7 @@ class DockBar(QWidget):
                 apps_seen += 1
 
         self.config.pinned_apps.insert(list_index, self.config.pinned_apps.pop(old))
-        from .config import save_config
-
-        save_config(self.config)
+        self._save_config()
 
         # Animate the reorder instead of instant rebuild
         self._animate_reorder()

@@ -1,6 +1,8 @@
 """Configuration management for linxdock."""
 
 import logging
+import os
+import tempfile
 import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -283,15 +285,27 @@ def load_config(path: Path | None = None) -> DockConfig:
 
 
 def save_config(config: DockConfig, path: Path | None = None) -> bool:
-    """Save configuration to TOML file."""
+    """Save configuration to TOML file atomically via a temp file + os.replace()."""
     config_path = path or get_config_path()
+    config_dict = asdict(config)
+    tmp_path: str | None = None
 
     try:
-        config_dict = asdict(config)
-        with open(config_path, "wb") as f:
-            tomli_w.dump(config_dict, f)
+        with tempfile.NamedTemporaryFile(
+            dir=config_path.parent, delete=False, suffix=".tmp", mode="wb"
+        ) as tmp:
+            tmp_path = tmp.name
+            tomli_w.dump(config_dict, tmp)
+
+        os.replace(tmp_path, config_path)
         logger.info(f"Saved config to {config_path}")
         return True
-    except OSError as e:
+    except Exception as e:
         logger.error(f"Failed to save config: {e}")
         return False
+    finally:
+        if tmp_path is not None and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass

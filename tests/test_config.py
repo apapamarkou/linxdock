@@ -1,5 +1,7 @@
 """Tests for config module."""
 
+from pathlib import Path
+
 from linxdock.config import (
     DockConfig,
     get_default_config,
@@ -74,6 +76,106 @@ def test_validate_pinned_folders_invalid_types():
     assert "InvalidValue" not in validated.pinned_folders
     assert "MixedTypes" in validated.pinned_folders
     assert len(validated.pinned_folders["MixedTypes"]) == 2
+
+
+def test_atomic_save_uses_temp_file_then_replace(tmp_path):
+    """save_config() writes to a temp file first, then atomically replaces the final path."""
+    import os
+    from unittest.mock import call, patch
+
+    config = DockConfig(icon_size=56)
+    config_path = tmp_path / "config.toml"
+
+    # Capture the temp file path that os.replace is called with
+    replaced_calls = []
+    real_replace = os.replace
+
+    def recording_replace(src, dst):
+        replaced_calls.append((src, dst))
+        real_replace(src, dst)
+
+    with patch("linxdock.config.os.replace", side_effect=recording_replace):
+        result = save_config(config, config_path)
+
+    assert result is True
+    assert config_path.exists()
+
+    # os.replace must have been called exactly once
+    assert len(replaced_calls) == 1
+    src, dst = replaced_calls[0]
+
+    # The source was a temp file (different path from the final destination)
+    assert Path(src) != config_path
+
+    # The destination is the actual config path
+    assert Path(dst) == config_path
+
+    # The temp file is gone after a successful save (cleaned up)
+    assert not os.path.exists(src)
+
+
+def test_atomic_save_cleans_up_temp_file_on_write_error(tmp_path):
+    """If the write fails, the temp file is cleaned up and False is returned."""
+    import os
+    from unittest.mock import patch
+
+    config = DockConfig(icon_size=56)
+    config_path = tmp_path / "config.toml"
+
+    # Collect temp file paths created during the call
+    created_tmp_files = []
+    real_named_temp = __import__("tempfile").NamedTemporaryFile
+
+    def capturing_named_temp(**kwargs):
+        f = real_named_temp(**kwargs)
+        created_tmp_files.append(f.name)
+        return f
+
+    with patch("linxdock.config.tempfile.NamedTemporaryFile", side_effect=capturing_named_temp):
+        with patch("linxdock.config.tomli_w.dump", side_effect=OSError("disk full")):
+            result = save_config(config, config_path)
+
+    assert result is False
+    # The final config file should NOT have been created
+    assert not config_path.exists()
+    # Any temp file that was created must have been cleaned up
+    for tmp_file in created_tmp_files:
+        assert not os.path.exists(tmp_file), f"Temp file not cleaned up: {tmp_file}"
+
+
+def test_atomic_save_original_unchanged_on_replace_error(tmp_path):
+    """If os.replace() raises (simulating kill during replace), the original is intact and temp file is cleaned up."""
+    import os
+    from unittest.mock import patch
+
+    config_path = tmp_path / "config.toml"
+
+    # Write an initial config so there is something to protect
+    original = DockConfig(icon_size=48)
+    assert save_config(original, config_path)
+    original_content = config_path.read_bytes()
+
+    new_config = DockConfig(icon_size=72)
+
+    # Track the temp file that gets created
+    created_tmp: list[str] = []
+    real_ntf = __import__("tempfile").NamedTemporaryFile
+
+    def capturing_ntf(**kwargs):
+        f = real_ntf(**kwargs)
+        created_tmp.append(f.name)
+        return f
+
+    with patch("linxdock.config.tempfile.NamedTemporaryFile", side_effect=capturing_ntf):
+        with patch("linxdock.config.os.replace", side_effect=OSError("simulated kill during replace")):
+            result = save_config(new_config, config_path)
+
+    assert result is False
+    # Original file must be byte-for-byte unchanged
+    assert config_path.read_bytes() == original_content
+    # Temp file must have been cleaned up by the finally block
+    for tmp_file in created_tmp:
+        assert not os.path.exists(tmp_file), f"Temp file not cleaned up: {tmp_file}"
 
 
 def test_validate_zoom_range():
