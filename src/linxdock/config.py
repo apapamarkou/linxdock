@@ -101,6 +101,70 @@ def _clamp(value, lo, hi, default, name, errors: list):
     return max(lo, min(hi, value))
 
 
+def _validate_string_list(value: list, name: str, errors: list) -> list[str]:
+    """Validate that all items in a list are strings."""
+    if not isinstance(value, list):
+        errors.append(f"{name}: expected list, got {type(value).__name__}, using empty list")
+        return []
+
+    result = []
+    for i, item in enumerate(value):
+        if isinstance(item, str):
+            result.append(item)
+        else:
+            errors.append(f"{name}[{i}]: expected string, got {type(item).__name__}, skipped")
+
+    return result
+
+
+def _validate_dict_of_string_lists(value: dict, name: str, errors: list) -> dict[str, list[str]]:
+    """Validate that value is dict[str, list[str]]."""
+    if not isinstance(value, dict):
+        errors.append(f"{name}: expected dict, got {type(value).__name__}, using empty dict")
+        return {}
+
+    result = {}
+    for key, val in value.items():
+        if not isinstance(key, str):
+            errors.append(f"{name}: key must be string, got {type(key).__name__}, skipped")
+            continue
+
+        if not isinstance(val, list):
+            errors.append(f"{name}[{key}]: expected list, got {type(val).__name__}, skipped")
+            continue
+
+        string_list = []
+        for i, item in enumerate(val):
+            if isinstance(item, str):
+                string_list.append(item)
+            else:
+                errors.append(f"{name}[{key}][{i}]: expected string, got {type(item).__name__}, skipped")
+
+        result[key] = string_list
+
+    return result
+
+
+def _validate_dict_of_strings(value: dict, name: str, errors: list) -> dict[str, str]:
+    """Validate that value is dict[str, str]."""
+    if not isinstance(value, dict):
+        errors.append(f"{name}: expected dict, got {type(value).__name__}, using empty dict")
+        return {}
+
+    result = {}
+    for key, val in value.items():
+        if not isinstance(key, str):
+            errors.append(f"{name}: key must be string, got {type(key).__name__}, skipped")
+            continue
+
+        if isinstance(val, str):
+            result[key] = val
+        else:
+            errors.append(f"{name}[{key}]: expected string, got {type(val).__name__}, skipped")
+
+    return result
+
+
 def _is_hex_color(value: str) -> bool:
     if not isinstance(value, str) or len(value) != 7 or value[0] != "#":
         return False
@@ -122,7 +186,7 @@ def validate_config(config: DockConfig) -> DockConfig:
     config.auto_hide_delay_ms = int(_clamp(config.auto_hide_delay_ms, 0, 5000, 300, "auto_hide_delay_ms", errors))
     config.transparency = _clamp(config.transparency, 0.0, 1.0, 0.85, "transparency", errors)
     config.zoom_factor = _clamp(config.zoom_factor, 1.25, 1.75, 1.5, "zoom_factor", errors)
-    config.zoom_range = 3
+    config.zoom_range = int(_clamp(config.zoom_range, 1, 5, 3, "zoom_range", errors))
     config.label_font_size = int(_clamp(config.label_font_size, 8, 24, 11, "label_font_size", errors))
 
     ap = config.appearance
@@ -132,6 +196,11 @@ def validate_config(config: DockConfig) -> DockConfig:
     if not _is_hex_color(ap.background_color):
         errors.append(f"background_color: invalid hex color {ap.background_color!r}, using default")
         ap.background_color = "#1e1e2e"
+
+    # Validate types before pruning (non-strings would crash Path.exists())
+    config.pinned_apps = _validate_string_list(config.pinned_apps, "pinned_apps", errors)
+    config.pinned_folders = _validate_dict_of_string_lists(config.pinned_folders, "pinned_folders", errors)
+    config.home_folder_views = _validate_dict_of_strings(config.home_folder_views, "home_folder_views", errors)
 
     # Prune pinned entries that no longer exist
     valid_pins = [p for p in config.pinned_apps if p == "::separator::" or Path(p).exists()]

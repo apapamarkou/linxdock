@@ -111,10 +111,21 @@ def main():
 
     # Ensure KWin scripts are unloaded on quit and on Ctrl+C / SIGTERM
     import signal
+    cleanup_done = False
     def _cleanup():
+        nonlocal cleanup_done
+        if cleanup_done:
+            logger.debug("Cleanup already performed, skipping")
+            return
+        cleanup_done = True
+        logger.info("Performing cleanup")
         backend = getattr(dock_window, "kwin_backend", None)
         if backend is not None:
-            backend.stop()
+            try:
+                backend.stop()
+                logger.info("Backend cleanup completed")
+            except Exception as e:
+                logger.error(f"Error during backend cleanup: {e}", exc_info=True)
     app.aboutToQuit.connect(_cleanup)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: app.quit())

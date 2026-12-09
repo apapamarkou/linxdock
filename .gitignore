@@ -26,6 +26,7 @@ Thumbs.db
 
 # Project specific
 .kilo/
+.kiro/
 .directory
 
 # Testing

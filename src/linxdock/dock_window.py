@@ -105,7 +105,7 @@ class DockWindow(QWidget):
 
         try:
             new_config = load_config()
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError) as e:
             logger.error(f"Config reload failed: {e}")
             return
         if asdict(new_config) == asdict(self.config):
@@ -343,9 +343,19 @@ class DockWindow(QWidget):
         return screen_h - win_h
 
     def closeEvent(self, event):
+        """Clean up resources when window closes.
+        
+        Note: KWin backend cleanup is handled in main.py's aboutToQuit handler
+        to avoid double-cleanup and ensure proper cleanup order. We only clean
+        up TaskManager here.
+        """
+        # TaskManager is a QThread, so it has wait()
         if self.task_manager is not None:
             self.task_manager.stop()
-            self.task_manager.wait()
-        if self.kwin_backend is not None:
-            self.kwin_backend.stop()
+            self.task_manager.wait(5000)  # Wait up to 5 seconds
+        
+        # Don't call kwin_backend.stop() here - it's handled by main.py's
+        # aboutToQuit signal to avoid calling it multiple times
+        
         super().closeEvent(event)
+
