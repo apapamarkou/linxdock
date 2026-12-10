@@ -409,3 +409,12 @@ class DockWindow(QWidget):
             return save_config(cfg)
         finally:
             self._saving_config = False
+
+    def _persist(self, config=None) -> bool:
+        """Persist the current config to disk, suppressing the reload loop.
+
+        Convenience wrapper around ``_save_config_internal`` with uniform
+        naming so call sites across the codebase can use a single name.
+        ``config`` defaults to ``self.config`` when not supplied.
+        """
+        return self._save_config_internal(config)

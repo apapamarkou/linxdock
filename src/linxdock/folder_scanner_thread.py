@@ -1,14 +1,12 @@
 """Async folder scanner thread for home-folder dock icons."""
 
 import logging
-from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
-logger = logging.getLogger(__name__)
+from .folder_scanner import _GRID_MAX_COLS, _GRID_MAX_ROWS, _recent_files
 
-_GRID_MAX_COLS = 5
-_GRID_MAX_ROWS = 5
+logger = logging.getLogger(__name__)
 
 
 class FolderScannerThread(QThread):
@@ -33,20 +31,4 @@ class FolderScannerThread(QThread):
     def _scan(self) -> list:
         """Return up to *self._n* regular files from *self._folder_path*, newest first."""
         logger.debug("FolderScannerThread._scan: scanning %s", self._folder_path)
-        try:
-            p = Path(self._folder_path)
-            if not p.is_dir():
-                return []
-            entries = []
-            for child in p.iterdir():
-                if child.name.startswith("."):
-                    continue  # skip hidden files
-                if child.is_file():
-                    try:
-                        entries.append((child.stat().st_mtime, child))
-                    except OSError:
-                        pass
-            entries.sort(reverse=True)  # newest first
-            return [child for _, child in entries[: self._n]]
-        except OSError:
-            return []
+        return _recent_files(self._folder_path, self._n)
