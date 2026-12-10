@@ -738,7 +738,6 @@ class TestIsHexColor:
         assert _is_hex_color(123) is False
 
 
-
 class TestValidateMultiMonitor:
     def test_invalid_multi_monitor_reset(self):
         from linxdock.config import DockConfig, validate_config
@@ -1106,12 +1105,16 @@ class TestRunningAppsStateUpdate:
                 self.config = config or DockConfig()
                 self.pinned_icons = []
                 self._reset_calls = 0
+                self._refresh_calls = 0
                 self._place_calls = 0
                 self._update_calls = 0
                 self._init_running_apps_state()
 
             def _reset_scales(self):
                 self._reset_calls += 1
+
+            def _refresh_zoom(self):
+                self._refresh_calls += 1
 
             def _place_hit_widgets(self):
                 self._place_calls += 1
@@ -1127,7 +1130,7 @@ class TestRunningAppsStateUpdate:
     def test_update_with_empty_apps_no_error(self):
         stub = self._make_dock_bar_stub()
         stub.update_running_apps({})
-        assert stub._reset_calls == 1
+        assert stub._refresh_calls == 1
         assert stub._update_calls == 1
 
     def test_suppress_bounce_cleared_after_first_update(self):

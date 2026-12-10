@@ -215,7 +215,6 @@ def test_validate_zoom_range():
     assert validated.zoom_range == 5  # Max boundary
 
 
-
 def test_parse_rgba_color():
     """Test that _parse_color() handles all supported color formats."""
     from linxdock.config import _parse_color
@@ -306,7 +305,6 @@ def test_readme_example_config(tmp_path):
     assert config.appearance.icon_spacing == 6
 
 
-
 def test_readme_example_config_rgba_color_rejected(tmp_path):
     """rgba() background_color (old README format) falls back to default #rrggbb."""
     import tomli_w
@@ -324,6 +322,7 @@ def test_readme_example_config_rgba_color_rejected(tmp_path):
     config = load_config(config_path)
     # rgba() is converted to #rrggbb by _parse_color, not rejected outright
     assert config.appearance.background_color == "#1e1e2e"
+
 
 def test_unknown_keys_ignored_with_warning(tmp_path, caplog):
     """Unknown top-level keys in the config file are silently ignored and a warning is logged."""
@@ -355,6 +354,7 @@ def test_unknown_keys_ignored_with_warning(tmp_path, caplog):
 
 # --- Requirement 9.5 / 10.7: confirm_trash_drop and confirm_folder_drop ---
 
+
 def test_confirm_fields_default_to_true():
     """Both confirmation fields default to True."""
     config = DockConfig()
@@ -378,8 +378,12 @@ def test_confirm_fields_coerce_non_bool_to_true(caplog):
         config = DockConfig(confirm_trash_drop=bad_value, confirm_folder_drop=bad_value)
         with caplog.at_level(logging.WARNING, logger="linxdock.config"):
             validated = validate_config(config)
-        assert validated.confirm_trash_drop is True, f"confirm_trash_drop failed for {bad_value!r}"
-        assert validated.confirm_folder_drop is True, f"confirm_folder_drop failed for {bad_value!r}"
+        assert (
+            validated.confirm_trash_drop is True
+        ), f"confirm_trash_drop failed for {bad_value!r}"
+        assert (
+            validated.confirm_folder_drop is True
+        ), f"confirm_folder_drop failed for {bad_value!r}"
         assert any("confirm_trash_drop" in r.message for r in caplog.records)
         assert any("confirm_folder_drop" in r.message for r in caplog.records)
         caplog.clear()

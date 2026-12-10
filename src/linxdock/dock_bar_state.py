@@ -32,7 +32,7 @@ class RunningAppsState:
         pinned_icons    – list of AppIcon / FolderIcon widgets
 
     And the following methods:
-        _reset_scales()
+        _refresh_zoom()
         _place_hit_widgets()
 
     Initialise the owned state in your ``__init__`` by calling
@@ -127,7 +127,7 @@ class RunningAppsState:
                     icon.start_bounce()
                 self.running_icons.append(icon)
 
-        self._reset_scales()
+        self._refresh_zoom()
         self._place_hit_widgets()
         self.update()
 

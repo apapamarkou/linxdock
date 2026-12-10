@@ -93,8 +93,31 @@ class DockBarZoom:
     #  Zoom from cursor position
     # ------------------------------------------------------------------ #
 
+    def _refresh_zoom(self) -> None:
+        """Recompute zoom targets after a layout change (e.g. running-app update).
+
+        If the cursor is known and zoom is enabled, recomputes scales from the
+        last stored cursor x so the zoom envelope follows the new icon count.
+        Otherwise resets all targets to 1.0 — but never blindly zeroes *current*
+        scales, so the visible dock does not snap during the transition.
+        """
+        n = len(self._icon_slots())
+        # Extend or trim _scales to match the new slot count, preserving existing
+        # values so the animation interpolates smoothly from wherever things were.
+        if len(self._scales) < n:
+            self._scales.extend([1.0] * (n - len(self._scales)))
+        else:
+            self._scales = self._scales[:n]
+
+        last_x = getattr(self, "_last_cursor_x", None)
+        if last_x is not None and self.config.zoom_enabled:
+            self._apply_zoom(last_x)
+        else:
+            self._set_target_scales([1.0] * n)
+
     def _apply_zoom(self, cursor_x_global: int) -> None:
         """Compute target scales from global cursor x."""
+        self._last_cursor_x = cursor_x_global
         if not self.config.zoom_enabled:
             return
         slots = self._icon_slots()

@@ -230,7 +230,6 @@ def _parse_color(value: str) -> str:
     return "#1e1e2e"
 
 
-
 def validate_config(config: DockConfig) -> DockConfig:
     """Validate and clamp a DockConfig per the spec's validation table.
 

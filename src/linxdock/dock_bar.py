@@ -99,6 +99,10 @@ class DockBar(
         self._scales: list[float] = []
         self._target_scales: list[float] = []
 
+        # Last known global cursor x, used by _refresh_zoom() to recompute
+        # zoom without resetting to 1.0 when running-app layout changes.
+        self._last_cursor_x: int | None = None
+
         # 60fps animation timer
         self._anim_timer = QTimer(self)
         self._anim_timer.setInterval(1000 // 60)
@@ -341,7 +345,7 @@ class DockBar(
 
     def refresh_layout(self):
         """Called after panel_y_offset / size is set by DockWindow."""
-        self._reset_scales()
+        self._refresh_zoom()
         self._place_hit_widgets()
         self.update()
 
