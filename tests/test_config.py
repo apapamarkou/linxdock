@@ -351,3 +351,45 @@ def test_unknown_keys_ignored_with_warning(tmp_path, caplog):
     warned_keys = [r.message for r in caplog.records]
     assert any("unknown_key_one" in msg for msg in warned_keys)
     assert any("another_unknown" in msg for msg in warned_keys)
+
+
+# --- Requirement 9.5 / 10.7: confirm_trash_drop and confirm_folder_drop ---
+
+def test_confirm_fields_default_to_true():
+    """Both confirmation fields default to True."""
+    config = DockConfig()
+    assert config.confirm_trash_drop is True
+    assert config.confirm_folder_drop is True
+
+
+def test_confirm_fields_accept_false():
+    """Explicit False values pass validation unchanged."""
+    config = DockConfig(confirm_trash_drop=False, confirm_folder_drop=False)
+    validated = validate_config(config)
+    assert validated.confirm_trash_drop is False
+    assert validated.confirm_folder_drop is False
+
+
+def test_confirm_fields_coerce_non_bool_to_true(caplog):
+    """Non-bool values are coerced to True and a warning is logged."""
+    import logging
+
+    for bad_value in ("yes", 1, 0, None, [], {}):
+        config = DockConfig(confirm_trash_drop=bad_value, confirm_folder_drop=bad_value)
+        with caplog.at_level(logging.WARNING, logger="linxdock.config"):
+            validated = validate_config(config)
+        assert validated.confirm_trash_drop is True, f"confirm_trash_drop failed for {bad_value!r}"
+        assert validated.confirm_folder_drop is True, f"confirm_folder_drop failed for {bad_value!r}"
+        assert any("confirm_trash_drop" in r.message for r in caplog.records)
+        assert any("confirm_folder_drop" in r.message for r in caplog.records)
+        caplog.clear()
+
+
+def test_confirm_fields_round_trip(tmp_path):
+    """Confirm fields survive a save/load cycle."""
+    config = DockConfig(confirm_trash_drop=False, confirm_folder_drop=True)
+    path = tmp_path / "config.toml"
+    assert save_config(config, path)
+    loaded = load_config(path)
+    assert loaded.confirm_trash_drop is False
+    assert loaded.confirm_folder_drop is True

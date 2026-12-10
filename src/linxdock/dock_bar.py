@@ -411,6 +411,7 @@ class DockBar(
             icon.deleteLater()
         self.home_folder_icons.clear()
         if self.trash_icon:
+            self.trash_icon.close()  # stops the TrashScannerThread before deferred deletion
             self.trash_icon.deleteLater()
             self.trash_icon = None
         # Reset cached auto-separators so they're recreated with the right parent

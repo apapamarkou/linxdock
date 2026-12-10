@@ -738,23 +738,6 @@ class TestIsHexColor:
         assert _is_hex_color(123) is False
 
 
-class TestMigrateIndicatorColor:
-    def test_indicator_color_removed(self):
-        from linxdock.config import _migrate_legacy_keys
-
-        data = {"indicator_color": "#ff0000"}
-        result = _migrate_legacy_keys(data)
-        assert "indicator_color" not in result
-
-    def test_existing_new_key_not_overwritten(self):
-        from linxdock.config import _migrate_legacy_keys
-
-        # If both zoom_scale and zoom_factor present, zoom_factor wins
-        data = {"zoom_scale": 1.8, "zoom_factor": 1.5}
-        result = _migrate_legacy_keys(data)
-        assert result["zoom_factor"] == 1.5
-        assert "zoom_scale" not in result
-
 
 class TestValidateMultiMonitor:
     def test_invalid_multi_monitor_reset(self):

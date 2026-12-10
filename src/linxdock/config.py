@@ -62,6 +62,10 @@ class DockConfig:
     # Per-folder view type: "grid" | "list" | "fan_stack"
     home_folder_views: dict[str, str] = field(default_factory=dict)
 
+    # File operation confirmations
+    confirm_trash_drop: bool = True
+    confirm_folder_drop: bool = True
+
     # Advanced
     multi_monitor: str = "all"
     workspace_awareness: bool = False
@@ -289,6 +293,18 @@ def validate_config(config: DockConfig) -> DockConfig:
             "pinned_apps: removed entries whose .desktop files no longer exist"
         )
     config.pinned_apps = valid_pins
+
+    if not isinstance(config.confirm_trash_drop, bool):
+        errors.append(
+            f"confirm_trash_drop: expected bool, got {type(config.confirm_trash_drop).__name__}, using default True"
+        )
+        config.confirm_trash_drop = True
+
+    if not isinstance(config.confirm_folder_drop, bool):
+        errors.append(
+            f"confirm_folder_drop: expected bool, got {type(config.confirm_folder_drop).__name__}, using default True"
+        )
+        config.confirm_folder_drop = True
 
     if config.multi_monitor not in ("all", "primary"):
         config.multi_monitor = "all"
