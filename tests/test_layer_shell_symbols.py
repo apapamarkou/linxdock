@@ -96,8 +96,7 @@ def test_mangled_names_primary_encoding_preserved():
         == b"_ZN12LayerShellQt6Window8setLayerENS0_5LayerE"
     )
     assert (
-        layer_shell._SYM_SET_ZONE[0]
-        == b"_ZN12LayerShellQt6Window16setExclusiveZoneEi"
+        layer_shell._SYM_SET_ZONE[0] == b"_ZN12LayerShellQt6Window16setExclusiveZoneEi"
     )
     assert (
         layer_shell._SYM_SET_SIZE[0]
@@ -117,7 +116,9 @@ def test_int_encoding_fallback_variants_present():
         b"_ZN12LayerShellQt6Window24setKeyboardInteractivityEi"
         in layer_shell._SYM_SET_KB
     )
-    assert b"_ZN12LayerShellQt6Window14setDesiredSizeE5QSize" in layer_shell._SYM_SET_SIZE
+    assert (
+        b"_ZN12LayerShellQt6Window14setDesiredSizeE5QSize" in layer_shell._SYM_SET_SIZE
+    )
 
 
 def test_load_functions_resolves_fallback_variant(monkeypatch):
@@ -331,9 +332,7 @@ def test_required_symbols_failure_names_missing_symbols(
     assert lib is not None
     # only get/setAnchors symbols resolve; setLayer is missing
     with caplog.at_level("WARNING"):
-        fns = layer_shell._load_functions(
-            lib, ("get", "set_anchors", "set_layer")
-        )
+        fns = layer_shell._load_functions(lib, ("get", "set_anchors", "set_layer"))
     assert fns is None
     assert "Window::setLayer" in caplog.text
     assert "libLayerShellQtInterface.so.6" in caplog.text

@@ -75,9 +75,7 @@ def _log_fallback(reason: str, details: list[str]):
         f"  library probed: sonames={', '.join(_SONAMES)}"
         f"{' (loaded ' + _lib_soname + ')' if _lib_soname else ' (none loaded)'}"
     )
-    lines.append(
-        f"  extra dirs probed: {', '.join(_EXTRA_LIB_DIRS)}"
-    )
+    lines.append(f"  extra dirs probed: {', '.join(_EXTRA_LIB_DIRS)}")
     if version:
         lines.append(
             f"  version info: {version.get('description', 'unknown')} "
@@ -195,14 +193,10 @@ def _mangled_names(method: bytes, arg_variants) -> list:
 # - enum/QFlags passed as plain int (newer Qt6-style overload)
 # - QSize passed by const-ref vs by value
 _SYM_GET = _mangled_names(b"get", [b"P7QWindow"])
-_SYM_SET_ANCHORS = _mangled_names(
-    b"setAnchors", [b"6QFlagsINS0_6AnchorEE", b"i"]
-)
+_SYM_SET_ANCHORS = _mangled_names(b"setAnchors", [b"6QFlagsINS0_6AnchorEE", b"i"])
 _SYM_SET_LAYER = _mangled_names(b"setLayer", [b"NS0_5LayerE", b"i"])
 _SYM_SET_ZONE = _mangled_names(b"setExclusiveZone", [b"i"])
-_SYM_SET_SIZE = _mangled_names(
-    b"setDesiredSize", [b"RK5QSize", b"5QSize"]
-)
+_SYM_SET_SIZE = _mangled_names(b"setDesiredSize", [b"RK5QSize", b"5QSize"])
 _SYM_SET_KB = _mangled_names(
     b"setKeyboardInteractivity", [b"NS0_21KeyboardInteractivityE", b"i"]
 )
@@ -358,8 +352,8 @@ def _load_functions(lib, required, optional=(), fail_msg=None):
             (fail_msg or "could not resolve required LayerShellQt symbols")
             + f": {', '.join(missing)}",
             [
-                "  the installed layer-shell-qt build exports a different "
-                "symbol set than any known variant",
+                ("  the installed layer-shell-qt build exports a different "
+                "symbol set than any known variant"),
             ],
         )
         return None

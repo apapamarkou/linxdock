@@ -7,14 +7,11 @@ Covers:
 - version detection behavior (Qt5 rejected, Qt6 accepted, cached)
 """
 
-import ctypes
-import types
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from linxdock import layer_shell
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -86,9 +83,7 @@ def test_symbol_not_found_logs_description_as_label(monkeypatch, caplog):
     monkeypatch.setattr(layer_shell, "_resolve", _stub_resolve({}))
 
     with caplog.at_level("WARNING"):
-        layer_shell._find_layer_shell_symbol(
-            _FakeLib(), [b"miss"], "MyFunc"
-        )
+        layer_shell._find_layer_shell_symbol(_FakeLib(), [b"miss"], "MyFunc")
 
     assert "MyFunc" in caplog.text
 
@@ -158,7 +153,9 @@ def test_real_sym_set_anchors_has_qflags_and_int_variants():
     assert qflags in layer_shell._SYM_SET_ANCHORS
     assert int_enc in layer_shell._SYM_SET_ANCHORS
     # QFlags variant must come first (preferred)
-    assert layer_shell._SYM_SET_ANCHORS.index(qflags) < layer_shell._SYM_SET_ANCHORS.index(int_enc)
+    assert layer_shell._SYM_SET_ANCHORS.index(
+        qflags
+    ) < layer_shell._SYM_SET_ANCHORS.index(int_enc)
 
 
 # ---------------------------------------------------------------------------
@@ -197,19 +194,25 @@ class _FakeCDLLLib:
 
 def _mock_cdll(available: set):
     """Return a mock for ctypes.CDLL that only loads names in *available*."""
+
     def fake_cdll(name):
         if name in available:
             return _FakeCDLLLib()
         raise OSError(f"cannot open {name!r}")
+
     return fake_cdll
 
 
 def test_version_detection_qt6_soname_marked_supported(monkeypatch, clean_lib_state):
     """A .so.6 soname → qt_major=6, supported=True."""
-    monkeypatch.setattr(layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.6"}))
+    monkeypatch.setattr(
+        layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.6"})
+    )
     get_name = layer_shell._SYM_GET[0]
     qflags_name = layer_shell._SYM_SET_ANCHORS[0]
-    monkeypatch.setattr(layer_shell, "_resolve", _stub_resolve({get_name: 0x1, qflags_name: 0x2}))
+    monkeypatch.setattr(
+        layer_shell, "_resolve", _stub_resolve({get_name: 0x1, qflags_name: 0x2})
+    )
 
     lib = layer_shell._get_lib()
     assert lib is not None
@@ -222,10 +225,14 @@ def test_version_detection_qt6_soname_marked_supported(monkeypatch, clean_lib_st
 
 def test_version_detection_qt5_soname_rejected(monkeypatch, clean_lib_state, caplog):
     """A .so.5 soname → qt_major=5, supported=False; _get_lib returns None."""
-    monkeypatch.setattr(layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.5"}))
+    monkeypatch.setattr(
+        layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.5"})
+    )
     get_name = layer_shell._SYM_GET[0]
     qflags_name = layer_shell._SYM_SET_ANCHORS[0]
-    monkeypatch.setattr(layer_shell, "_resolve", _stub_resolve({get_name: 0x1, qflags_name: 0x2}))
+    monkeypatch.setattr(
+        layer_shell, "_resolve", _stub_resolve({get_name: 0x1, qflags_name: 0x2})
+    )
 
     with caplog.at_level("WARNING"):
         lib = layer_shell._get_lib()
@@ -240,7 +247,9 @@ def test_version_detection_qt5_soname_rejected(monkeypatch, clean_lib_state, cap
 
 def test_version_detection_result_is_cached(monkeypatch, clean_lib_state):
     """detect_layer_shell_version must not re-probe after the first call."""
-    monkeypatch.setattr(layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.6"}))
+    monkeypatch.setattr(
+        layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.6"})
+    )
     get_name = layer_shell._SYM_GET[0]
     qflags_name = layer_shell._SYM_SET_ANCHORS[0]
     probe_calls = []
@@ -262,7 +271,9 @@ def test_version_detection_result_is_cached(monkeypatch, clean_lib_state):
 
 def test_version_detection_no_symbols_unsupported(monkeypatch, clean_lib_state):
     """Library with no recognisable symbols → supported=False, _lib_rejected=True."""
-    monkeypatch.setattr(layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.6"}))
+    monkeypatch.setattr(
+        layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so.6"})
+    )
     monkeypatch.setattr(layer_shell, "_resolve", _stub_resolve({}))
 
     lib = layer_shell._get_lib()
@@ -273,10 +284,14 @@ def test_version_detection_no_symbols_unsupported(monkeypatch, clean_lib_state):
 
 def test_version_detection_int_abi_infers_qt6(monkeypatch, clean_lib_state):
     """int-encoded setAnchors + no soname suffix → qt_major inferred as 6."""
-    monkeypatch.setattr(layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so"}))
+    monkeypatch.setattr(
+        layer_shell.ctypes, "CDLL", _mock_cdll({"libLayerShellQtInterface.so"})
+    )
     get_name = layer_shell._SYM_GET[0]
     int_name = layer_shell._SYM_SET_ANCHORS[1]  # int-encoded variant
-    monkeypatch.setattr(layer_shell, "_resolve", _stub_resolve({get_name: 0x1, int_name: 0x9}))
+    monkeypatch.setattr(
+        layer_shell, "_resolve", _stub_resolve({get_name: 0x1, int_name: 0x9})
+    )
 
     lib = layer_shell._get_lib()
     assert lib is not None
