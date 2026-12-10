@@ -1,34 +1,70 @@
 name: CI
-on: [push, pull_request]
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: Test (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+        os: ["ubuntu-latest"]
+
     steps:
       - uses: actions/checkout@v4
-      
-      - uses: actions/setup-python@v5
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgirepository1.0-dev \
-            gobject-introspection \
-            gir1.2-gtk-3.0 \
-            qtwayland5 \
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 \
+            libegl1 \
+            libxkbcommon-x11-0 \
             qt6-wayland \
             libqt6waylandclient6
-      
-      - name: Install Python dependencies
-        run: |
-          pip install -e ".[dev]"
-      
-      - name: Run linter
-        run: make lint
-      
+
+      - name: Install project
+        run: pip install -e ".[dev]"
+
+      - name: Lint (ruff)
+        run: python -m ruff check src/ tests/
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: make test
+        run: python -m pytest tests/ -v
+
+  test-arch:
+    name: Test (Arch Linux, Python latest)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: archlinux:latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          pacman -Syu --noconfirm python python-pip qt6-base qt6-wayland
+
+      - name: Install project
+        run: pip install -e ".[dev]" --break-system-packages
+
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests/ -v

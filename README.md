@@ -1,5 +1,7 @@
 # linxdock
 
+[![CI](https://github.com/apapamarkou/linxdock/actions/workflows/ci.yml/badge.svg)](https://github.com/apapamarkou/linxdock/actions/workflows/ci.yml)
+
 A macOS-style dock panel for Linux.
 
 ## Features
