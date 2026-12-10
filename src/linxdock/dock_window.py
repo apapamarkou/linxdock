@@ -208,7 +208,14 @@ class DockWindow(QWidget):
             self.dock_bar.panel_y_offset = zoom_overflow
             self.dock_bar.refresh_layout()
             if self.is_wayland:
-                logger.info("GNOME fallback (no reserved area)")
+                # Reached for GNOME/Mutter by design, and for any Wayland
+                # session where layer-shell init failed (missing/incompatible
+                # libLayerShellQt, unresolved symbols, or compositor lacks the
+                # layer-shell protocol). This branch is live fallback code.
+                logger.info(
+                    "Wayland without layer-shell: normal window mode, "
+                    "no reserved area"
+                )
             else:
                 self._set_strut(panel_h, geo)
                 logger.info("X11 strut")

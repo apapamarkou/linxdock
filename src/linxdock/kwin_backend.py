@@ -526,23 +526,6 @@ class KWinBackend(QObject):
         else:
             logger.debug(f"/Scripting start ok (script_id={script_id})")
 
-    def _run_script_by_id(self, script_id: int) -> bool:
-        """Call run() on /Scripting/Script<id> — used for one-shot control scripts."""
-        for path in (f"/Scripting/Script{script_id}", f"/{script_id}"):
-            iface = QDBusInterface(
-                _KWIN_SERVICE, path, "org.kde.kwin.Script", self._bus
-            )
-            reply = iface.call("run")
-            if reply.type() != QDBusMessage.MessageType.ErrorMessage:
-                logger.debug(f"run() succeeded on path {path}")
-                return True
-            logger.debug(f"run() on {path}: {reply.errorMessage()}")
-        logger.warning(
-            f"run() failed on both paths for id={script_id}; trying /Scripting start"
-        )
-        self._run_script(script_id)
-        return False
-
     def _finish_oneshot(self, gen: int, tmp: str | None, token: str):
         """Unload the one-shot once it has run (callback or safety net)."""
         if gen != self._oneshot_gen:

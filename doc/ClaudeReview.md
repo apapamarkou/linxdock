@@ -39,7 +39,7 @@ linxdock is a macOS-style dock for KDE Plasma 6 on Wayland. It's about 7,000 lin
   - The trash icon does `iterdir()` on each update.
   - Large folders on slow or network disks will stall the UI.
   - `watchdog` is a declared dependency but is never imported. Either use it for the trash and folder refresh, or drop it.
-- **Dead code:** `apply_dialog_layer`, `set_keyboard_interactivity`, `_run_script_by_id` and the `else` branch in `position_dock`, which handles Wayland without layer-shell.
+- **Dead code (resolved):** `apply_dialog_layer`, `set_keyboard_interactivity`, `_run_script_by_id` and the `else` branch in `position_dock` (Wayland without layer-shell) were removed as dead code.
 - **The D-Bus API is unauthenticated.** That's normal for a session bus, but `SetBadge` and `SetProgress` do no input validation. `Quit` also has no guard, so any session process can quit the dock.
 
 ## Code structure
