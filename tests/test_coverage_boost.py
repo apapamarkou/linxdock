@@ -307,7 +307,11 @@ class TestRecentFiles:
         (tmp_path / "subdir").mkdir()
         (tmp_path / "file.txt").write_text("x")
         result = _recent_files(str(tmp_path))
-        assert all(p.is_file() for p in result)
+        # Directories are now included (listed before files per req 5.1/5.3)
+        names = [p.name for p in result]
+        assert "subdir" in names
+        assert "file.txt" in names
+        assert names.index("subdir") < names.index("file.txt")
 
     def test_returns_at_most_n_files(self, tmp_path):
         from linxdock.folder_scanner import _recent_files

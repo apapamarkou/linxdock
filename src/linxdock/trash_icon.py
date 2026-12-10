@@ -170,8 +170,12 @@ class TrashIcon(QWidget):
         mime = event.mimeData()
         if mime.hasUrls() or mime.hasFormat("application/x-linxdock-reorder"):
             event.acceptProposedAction()
-            self.drag_hover = True
-            self.update()
+            # Only show the hover ring for file drops; reorder drag hover is
+            # managed by the DockBar so it only activates when the cursor is
+            # actually over the TrashIcon geometry (Req 3.3).
+            if mime.hasUrls():
+                self.drag_hover = True
+                self.update()
         else:
             event.ignore()
 

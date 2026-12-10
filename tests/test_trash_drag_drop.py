@@ -180,10 +180,12 @@ def test_drag_enter_accepts_local_file_url(trash_icon):
 
 
 def test_drag_enter_accepts_reorder_mime(trash_icon):
+    # Req 3.3: drag_hover is NOT set for reorder drags; the DockBar manages it
+    # based on cursor-over-TrashIcon hit-test.
     ev = _drag_enter(_mime_with_format("application/x-linxdock-reorder"))
     trash_icon.dragEnterEvent(ev)
     assert ev.isAccepted()
-    assert trash_icon.drag_hover is True
+    assert trash_icon.drag_hover is False
 
 
 def test_drag_enter_rejects_no_mime(trash_icon):

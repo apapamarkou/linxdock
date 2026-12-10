@@ -4,8 +4,8 @@ import logging
 from pathlib import Path
 from typing import ClassVar
 
-from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import QByteArray, QMimeData, QPoint, QSize, Qt, QTimer
+from PyQt6.QtGui import QDrag, QIcon
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from .config import DockConfig
@@ -108,7 +108,38 @@ class FolderIcon(QWidget):
             or mime.hasFormat("application/x-linxpad-desktop-path")
         )
 
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_start_pos = event.pos()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if not (event.buttons() & Qt.MouseButton.LeftButton):
+            return
+        if not hasattr(self, "_drag_start_pos"):
+            return
+        from PyQt6.QtWidgets import QApplication
+
+        if (
+            event.pos() - self._drag_start_pos
+        ).manhattanLength() < QApplication.startDragDistance():
+            return
+        mime = QMimeData()
+        mime.setData(
+            "application/x-linxdock-folder",
+            QByteArray(f"named:{self.name}".encode("utf-8")),
+        )
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.setPixmap(self._pixmap)
+        drag.setHotSpot(self._pixmap.rect().center())
+        drag.exec(Qt.DropAction.MoveAction)
+
     def dragEnterEvent(self, event):
+        # Let folder-reorder drags bubble up to DockBar
+        if event.mimeData().hasFormat("application/x-linxdock-folder"):
+            event.ignore()
+            return
         if self._accept_drop_mime(event.mimeData()):
             event.acceptProposedAction()
             self.drag_hover = True
@@ -118,6 +149,9 @@ class FolderIcon(QWidget):
             event.ignore()
 
     def dragMoveEvent(self, event):
+        if event.mimeData().hasFormat("application/x-linxdock-folder"):
+            event.ignore()
+            return
         if self._accept_drop_mime(event.mimeData()):
             event.acceptProposedAction()
         else:
@@ -131,6 +165,9 @@ class FolderIcon(QWidget):
 
     def dropEvent(self, event):
         mime = event.mimeData()
+        if mime.hasFormat("application/x-linxdock-folder"):
+            event.ignore()
+            return
         desktop_path = None
         for fmt in (
             "application/x-linxdock-reorder",
@@ -442,6 +479,9 @@ class HomeDirFolderIcon(QWidget):
         _animate_popup_hide(content, _do_close)
 
     def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat("application/x-linxdock-folder"):
+            event.ignore()
+            return
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
             self.drag_hover = True
@@ -451,6 +491,9 @@ class HomeDirFolderIcon(QWidget):
             event.ignore()
 
     def dragMoveEvent(self, event):
+        if event.mimeData().hasFormat("application/x-linxdock-folder"):
+            event.ignore()
+            return
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
         else:
@@ -478,6 +521,33 @@ class HomeDirFolderIcon(QWidget):
             event.acceptProposedAction()
         else:
             event.ignore()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_start_pos = event.pos()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if not (event.buttons() & Qt.MouseButton.LeftButton):
+            return
+        if not hasattr(self, "_drag_start_pos"):
+            return
+        from PyQt6.QtWidgets import QApplication
+
+        if (
+            event.pos() - self._drag_start_pos
+        ).manhattanLength() < QApplication.startDragDistance():
+            return
+        mime = QMimeData()
+        mime.setData(
+            "application/x-linxdock-folder",
+            QByteArray(f"home:{self.folder_path}".encode("utf-8")),
+        )
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.setPixmap(self._pixmap)
+        drag.setHotSpot(self._pixmap.rect().center())
+        drag.exec(Qt.DropAction.MoveAction)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

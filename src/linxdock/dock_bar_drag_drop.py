@@ -3,18 +3,18 @@
 This module is an implementation detail of dock_bar.py.
 ``DockBarDragDrop`` is a mixin that provides:
   - dragEnterEvent / dragMoveEvent / dragLeaveEvent / dropEvent
-  - _get_drop_index
+  - _get_drop_index / _get_folder_drop_index
   - _start_ghost / _update_ghost / _stop_ghost
 
 Expects the following on ``self``:
-    config, pinned_icons, running_icons, trash_icon
+    config, pinned_icons, running_icons, trash_icon, home_folder_icons
     insertion_index, _drag_left_dock_path, _active_reorder_path
     _ghost_index, _ghost_slot_width, _ghost_target_slot_width
     _ghost_alpha, _ghost_target_alpha, _ghost_pixmap
     _ghost_prev_index, _ghost_prev_slot_width
     _dragged_desktop_path, _anim_timer, _base, _scales
     _compute_layout(), _panel_left(), _icon_at()
-    pin_app(), reorder_pinned_app()
+    pin_app(), reorder_pinned_app(), reorder_folder(), reorder_home_folder()
 """
 
 import logging
@@ -38,7 +38,8 @@ class DockBarDragDrop:
         ):
             event.acceptProposedAction()
             ghost_pixmap = None
-            if mime.hasFormat("application/x-linxdock-reorder"):
+            is_reorder = mime.hasFormat("application/x-linxdock-reorder")
+            if is_reorder:
                 dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
                 self._active_reorder_path = dp
                 for icon in self.pinned_icons:
@@ -70,10 +71,21 @@ class DockBarDragDrop:
                         ghost_pixmap = get_icon(
                             entry.icon_name, self.config.icon_size
                         ).pixmap(QSize(self.config.icon_size, self.config.icon_size))
-            idx = self._get_drop_index(event.position().toPoint().x())
+            idx = self._get_drop_index(
+                event.position().toPoint().x(), is_reorder=is_reorder
+            )
             self.insertion_index = idx
             if ghost_pixmap is not None:
                 self._start_ghost(ghost_pixmap, idx, dp)
+        elif mime.hasFormat("application/x-linxdock-folder"):
+            # Folder reorder drag
+            payload = bytes(mime.data("application/x-linxdock-folder")).decode("utf-8")
+            idx = self._get_folder_drop_index(event.position().toPoint().x(), payload)
+            self.insertion_index = idx
+            ghost_pixmap = self._folder_pixmap_for_payload(payload)
+            if ghost_pixmap is not None:
+                self._start_ghost(ghost_pixmap, None)
+            event.acceptProposedAction()
         elif mime.hasUrls():
             event.acceptProposedAction()
             pos = event.position().toPoint()
@@ -88,6 +100,7 @@ class DockBarDragDrop:
             event.mimeData().hasFormat("application/x-linxdock-reorder")
             or event.mimeData().hasFormat("application/x-linxdock-pin")
             or event.mimeData().hasFormat("application/x-linxpad-desktop-path")
+            or event.mimeData().hasFormat("application/x-linxdock-folder")
         ):
             if event.mimeData().hasUrls():
                 event.acceptProposedAction()
@@ -100,10 +113,33 @@ class DockBarDragDrop:
             else:
                 event.ignore()
             return
-        new_idx = self._get_drop_index(event.position().toPoint().x())
+        if event.mimeData().hasFormat("application/x-linxdock-folder"):
+            payload = bytes(
+                event.mimeData().data("application/x-linxdock-folder")
+            ).decode("utf-8")
+            new_idx = self._get_folder_drop_index(
+                event.position().toPoint().x(), payload
+            )
+            if new_idx != self.insertion_index:
+                self.insertion_index = new_idx
+                self._update_ghost(new_idx)
+            self.update()
+            event.acceptProposedAction()
+            return
+        is_reorder = event.mimeData().hasFormat("application/x-linxdock-reorder")
+        new_idx = self._get_drop_index(
+            event.position().toPoint().x(), is_reorder=is_reorder
+        )
         if new_idx != self.insertion_index:
             self.insertion_index = new_idx
             self._update_ghost(new_idx)
+        # Req 3.3: trash-delete visual state only when cursor is over TrashIcon.
+        if self.trash_icon:
+            pos = event.position().toPoint()
+            over_trash = self._icon_at(pos.x(), pos.y()) is self.trash_icon
+            if over_trash != self.trash_icon.drag_hover:
+                self.trash_icon.drag_hover = over_trash
+                self.trash_icon.update()
         self.update()
         event.acceptProposedAction()
 
@@ -138,6 +174,17 @@ class DockBarDragDrop:
             dp = bytes(mime.data("application/x-linxpad-desktop-path")).decode("utf-8")
             self.pin_app(dp, self.insertion_index)
             event.acceptProposedAction()
+        elif mime.hasFormat("application/x-linxdock-folder"):
+            payload = bytes(mime.data("application/x-linxdock-folder")).decode("utf-8")
+            # -1 insertion_index means the cursor was outside the Folder_Zone
+            if self.insertion_index is not None and self.insertion_index >= 0:
+                if payload.startswith("named:"):
+                    folder_name = payload[len("named:") :]
+                    self.reorder_folder(folder_name, self.insertion_index)
+                elif payload.startswith("home:"):
+                    folder_path = payload[len("home:") :]
+                    self.reorder_home_folder(folder_path, self.insertion_index)
+            event.acceptProposedAction()
         elif mime.hasUrls():
             pos = event.position().toPoint()
             target = self._icon_at(pos.x(), pos.y())
@@ -162,11 +209,15 @@ class DockBarDragDrop:
     #  Drop index computation
     # ------------------------------------------------------------------ #
 
-    def _get_drop_index(self, widget_x: int) -> int:
+    def _get_drop_index(self, widget_x: int, is_reorder: bool = False) -> int:
         """Pinned-app insertion index for a drop at widget_x.
 
         Computed against the base layout (no ghost slots) so hit zones stay
         stable regardless of animated slot widths.
+
+        When ``is_reorder`` is True (dragging a pinned App_Icon to reorder),
+        the returned index is clamped to [0, pinned_app_count] so the ghost
+        slot never appears inside the Folder_Zone or beyond.
         """
         saved_w = self._ghost_slot_width
         saved_prev_w = self._ghost_prev_slot_width
@@ -179,6 +230,11 @@ class DockBarDragDrop:
         self._ghost_prev_slot_width = saved_prev_w
         self._dragged_desktop_path = saved_path
 
+        # Count of pinned apps (icons with app_entry) — defines the Pinned_Zone.
+        pinned_app_count = sum(
+            1 for ic in self.pinned_icons if hasattr(ic, "app_entry")
+        )
+
         pl = self._panel_left(panel_w)
         idx = 0
         for i, icon in enumerate(self.pinned_icons):
@@ -187,19 +243,116 @@ class DockBarDragDrop:
             if hasattr(icon, "app_entry"):
                 idx += 1
         else:
-            idx = sum(1 for ic in self.pinned_icons if hasattr(ic, "app_entry"))
+            idx = pinned_app_count
+
+        # Clamp to Pinned_Zone for reorder drags (Req 3.1, 3.2).
+        if is_reorder:
+            idx = min(idx, pinned_app_count)
+
         return idx
+
+    # ------------------------------------------------------------------ #
+    #  Folder-reorder index computation
+    # ------------------------------------------------------------------ #
+
+    def _get_folder_drop_index(self, widget_x: int, payload: str) -> int:
+        """Return a Folder_Zone–clamped insertion index for a folder drag.
+
+        The Folder_Zone spans all FolderIcon (named) and HomeDirFolderIcon
+        (home) slots within ``_icon_slots()``.  Slots outside that zone
+        return -1 to signal "outside zone".
+
+        ``payload`` carries a ``named:<name>`` or ``home:<path>`` prefix so
+        we can exclude the dragged icon from the count.
+        """
+        from .folder_icon import FolderIcon, HomeDirFolderIcon
+
+        saved_w = self._ghost_slot_width
+        saved_prev_w = self._ghost_prev_slot_width
+        saved_path = self._dragged_desktop_path
+        self._ghost_slot_width = 0.0
+        self._ghost_prev_slot_width = 0.0
+        self._dragged_desktop_path = None
+        panel_w, centers, _gsp, _pgsp, _rsm = self._compute_layout(self._scales)
+        self._ghost_slot_width = saved_w
+        self._ghost_prev_slot_width = saved_prev_w
+        self._dragged_desktop_path = saved_path
+
+        pl = self._panel_left(panel_w)
+        slots = self._icon_slots()
+
+        # Find the range of folder slots in _icon_slots().
+        folder_start_slot = None
+        folder_end_slot = None
+        for i, icon in enumerate(slots):
+            if isinstance(icon, (FolderIcon, HomeDirFolderIcon)):
+                if folder_start_slot is None:
+                    folder_start_slot = i
+                folder_end_slot = i
+
+        if folder_start_slot is None:
+            # No folder zone — outside zone
+            return -1
+
+        # Count how many folder icons precede the cursor, clamped to zone.
+        folder_count = sum(
+            1 for icon in slots if isinstance(icon, (FolderIcon, HomeDirFolderIcon))
+        )
+
+        idx = 0
+        for slot_i in range(folder_start_slot, folder_end_slot + 1):
+            if slot_i >= len(centers):
+                break
+            if widget_x <= pl + centers[slot_i]:
+                break
+            if isinstance(slots[slot_i], (FolderIcon, HomeDirFolderIcon)):
+                idx += 1
+        else:
+            idx = folder_count
+
+        # Clamp to [0, folder_count] — that is within the Folder_Zone.
+        idx = max(0, min(idx, folder_count))
+
+        # Check whether the cursor is actually within the Folder_Zone.
+        # Zone spans from left edge of first folder slot to right edge of last.
+        first_center = pl + (
+            centers[folder_start_slot] if folder_start_slot < len(centers) else 0
+        )
+        last_center = pl + (
+            centers[folder_end_slot] if folder_end_slot < len(centers) else 0
+        )
+        half = self._base // 2
+        if widget_x < first_center - half or widget_x > last_center + half:
+            return -1
+
+        return idx
+
+    def _folder_pixmap_for_payload(self, payload: str):
+        """Return the QPixmap for the folder being dragged, or None."""
+        from .folder_icon import FolderIcon, HomeDirFolderIcon
+
+        if payload.startswith("named:"):
+            name = payload[len("named:") :]
+            for icon in self.pinned_icons:
+                if isinstance(icon, FolderIcon) and icon.name == name:
+                    return icon._pixmap
+        elif payload.startswith("home:"):
+            path = payload[len("home:") :]
+            for icon in self.home_folder_icons:
+                if isinstance(icon, HomeDirFolderIcon) and icon.folder_path == path:
+                    return icon._pixmap
+        return None
 
     # ------------------------------------------------------------------ #
     #  Ghost drag-placeholder helpers
     # ------------------------------------------------------------------ #
 
     def _start_ghost(
-        self, pixmap, insertion_index: int, dragged_path: str | None = None
+        self, pixmap, insertion_index: int | None, dragged_path: str | None = None
     ):
         """Begin the macOS-style ghost: open a slot at insertion_index."""
         self._ghost_pixmap = pixmap
-        self._ghost_index = insertion_index
+        self._ghost_index = insertion_index if insertion_index is not None else 0
         self._ghost_slot_width = 0.0
         self._ghost_target_slot_width = float(self._base)
         self._ghost_alpha = 0.0
@@ -213,6 +366,10 @@ class DockBarDragDrop:
     def _update_ghost(self, insertion_index: int):
         """Move the ghost slot to a new index with an animated slide transition."""
         if insertion_index == self._ghost_index:
+            return
+        if insertion_index is None or insertion_index < 0:
+            # Outside zone — just close the ghost
+            self._stop_ghost()
             return
         self._ghost_prev_index = self._ghost_index
         self._ghost_prev_slot_width = self._ghost_slot_width

@@ -140,6 +140,45 @@ class DockBarPinning:
     #  Reorder
     # ------------------------------------------------------------------ #
 
+    def reorder_folder(self, folder_name: str, new_index: int):
+        """Reorder a named folder within pinned_folders.
+
+        ``new_index`` counts Folder_Icon slots (0-based).  Drops outside the
+        Folder_Zone (new_index == -1) are silently ignored.
+        """
+        if new_index < 0:
+            return
+        keys = list(self.config.pinned_folders.keys())
+        if folder_name not in keys:
+            return
+        old_index = keys.index(folder_name)
+        new_index = max(0, min(new_index, len(keys) - 1))
+        if old_index == new_index:
+            return
+        keys.insert(new_index, keys.pop(old_index))
+        self.config.pinned_folders = {k: self.config.pinned_folders[k] for k in keys}
+        self._persist()
+        self._rebuild()
+
+    def reorder_home_folder(self, folder_path: str, new_index: int):
+        """Reorder a home-directory folder within pinned_home_folders.
+
+        ``new_index`` counts HomeDirFolderIcon slots (0-based).  Drops
+        outside the Folder_Zone (new_index == -1) are silently ignored.
+        """
+        if new_index < 0:
+            return
+        paths = self.config.pinned_home_folders
+        if folder_path not in paths:
+            return
+        old_index = paths.index(folder_path)
+        new_index = max(0, min(new_index, len(paths) - 1))
+        if old_index == new_index:
+            return
+        paths.insert(new_index, paths.pop(old_index))
+        self._persist()
+        self._rebuild()
+
     def reorder_pinned_app(self, desktop_path: str, new_index: int):
         """new_index counts pinned *app* slots (separators/folders excluded)."""
         try:

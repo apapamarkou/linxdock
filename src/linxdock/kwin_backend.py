@@ -191,6 +191,34 @@ _CLOSE_TMPL = """\
 }})();
 """
 
+# Raise-folder template: finds a File Manager window whose caption contains
+# the folder name, unminimizes and activates it, returns "found" or "notfound".
+_RAISE_FOLDER_TMPL = """\
+(function() {{
+  var folderName = {folder_name};
+  var wins = workspace.windowList();
+  var found = false;
+  for (var i = 0; i < wins.length; i++) {{
+    var w = wins[i];
+    if (w.caption && w.caption.indexOf(folderName) !== -1) {{
+      print("linxdock: raise_folder found " + w.caption);
+      if (w.minimized) w.minimized = false;
+      try {{
+        if (!w.onAllDesktops && w.desktops.length > 0 &&
+            w.desktops.indexOf(workspace.currentDesktop) === -1) {{
+          w.desktops = [workspace.currentDesktop];
+        }}
+      }} catch(e) {{}}
+      workspace.activeWindow = w;
+      found = true;
+      break;
+    }}
+  }}
+  callDBus("io.github.linxdock.kwin", "/kwin",
+           "io.github.linxdock.KWin", "OneShotDone", found ? "found:" + {token} : "notfound:" + {token});
+}})();
+"""
+
 
 def new_instance_uuid() -> str:
     """Generate a UUID identifying one dock process run.
@@ -394,6 +422,41 @@ class KWinBackend(QObject):
     def close(self, window_id) -> bool:
         """Close window_id (KWin internalId string)."""
         return self._run_window_script(_CLOSE_TMPL, window_id)
+
+    def raise_window_for_folder(self, folder_name: str) -> bool:
+        """Find a File Manager window whose caption contains folder_name, raise it.
+
+        Returns True if a matching window was found and activated.
+        Uses a one-shot KWin script; the result is best-effort (fire and
+        return True means the script was dispatched, not that KWin confirmed
+        a match — callers should fall back to launching after a short delay
+        if the window does not appear).
+        """
+        try:
+            self._oneshot_gen += 1
+            gen = self._oneshot_gen
+            token = f"{self.instance_id}:{gen}"
+            script = _RAISE_FOLDER_TMPL.format(
+                folder_name=json.dumps(folder_name),
+                token=json.dumps(token),
+            )
+            script = self._tag_script(script)
+            self._unload_script(self.plugin_name(_ACTIVATE_PLUGIN), self._oneshot_tmp)
+            self._remove_file(self._oneshot_tmp)
+            tmp = self._write_tmp(script, suffix="_winctl.js")
+            self._oneshot_tmp = tmp
+            script_id = self._load_script(tmp, self.plugin_name(_ACTIVATE_PLUGIN))
+            if script_id < 0:
+                return False
+            self._run_script(script_id)
+            QTimer.singleShot(3000, lambda: self._finish_oneshot(gen, tmp, token))
+            logger.debug(
+                f"raise_window_for_folder: script dispatched for {folder_name!r}"
+            )
+            return True
+        except (RuntimeError, ValueError, OSError) as e:
+            logger.error(f"KWinBackend.raise_window_for_folder: {e}")
+            return False
 
     def get_active_window(self):
         """Return the internalId of the active window, or None."""

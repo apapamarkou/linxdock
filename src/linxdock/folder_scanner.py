@@ -10,22 +10,29 @@ _GRID_MAX_ROWS = 5
 
 
 def _recent_files(folder_path: str, n: int = 25) -> list[Path]:
-    """Return up to *n* regular files from *folder_path*, newest first."""
+    """Return up to *n* entries from *folder_path*: subdirectories first (sorted
+    by name), then regular files (sorted newest first).  Hidden entries
+    (names starting with '.') are excluded."""
     try:
         p = Path(folder_path)
         if not p.is_dir():
             return []
-        entries = []
+        dirs: list[Path] = []
+        file_entries: list[tuple[float, Path]] = []
         for child in p.iterdir():
             if child.name.startswith("."):
-                continue  # skip hidden files
-            if child.is_file():
+                continue
+            if child.is_dir():
+                dirs.append(child)
+            elif child.is_file():
                 try:
-                    entries.append((child.stat().st_mtime, child))
+                    file_entries.append((child.stat().st_mtime, child))
                 except OSError:
                     pass
-        entries.sort(reverse=True)  # newest first
-        return [child for _, child in entries[:n]]
+        dirs.sort(key=lambda d: d.name.lower())
+        file_entries.sort(reverse=True)  # newest first
+        combined = dirs + [child for _, child in file_entries]
+        return combined[:n]
     except OSError:
         return []
 

@@ -203,3 +203,119 @@ def is_window_active(window_id) -> bool:
     """True if window_id is the currently active window."""
     active = get_active_window_id()
     return active is not None and str(active) == str(window_id)
+
+
+def raise_window_for_folder(path) -> bool:
+    """Restore and raise an existing file manager window showing *path*.
+
+    Matches by the folder name appearing in the window title / KWin caption.
+    Returns True if a matching window was found and raised; False if no match
+    was found (the caller should then open a new file manager instance).
+
+    Wayland: delegates to window_backend.raise_window_for_folder().
+    X11:     iterates _NET_CLIENT_LIST and matches _NET_WM_NAME / WM_NAME.
+    """
+    from pathlib import Path as _Path
+
+    folder_name = _Path(path).name or str(path)
+
+    if window_backend is not None:
+        try:
+            return bool(window_backend.raise_window_for_folder(folder_name))
+        except (AttributeError, RuntimeError) as e:
+            logger.error(f"window_backend.raise_window_for_folder failed: {e}")
+            return False
+
+    if not HAS_XLIB:
+        logger.warning("raise_window_for_folder: no backend and no Xlib")
+        return False
+
+    try:
+        display = Xlib.display.Display()
+        root = display.screen().root
+
+        NET_CLIENT_LIST = display.intern_atom("_NET_CLIENT_LIST")
+        prop = root.get_full_property(NET_CLIENT_LIST, Xlib.X.AnyPropertyType)
+        if not prop or not prop.value:
+            display.close()
+            return False
+
+        NET_WM_NAME = display.intern_atom("_NET_WM_NAME")
+        WM_NAME = display.intern_atom("WM_NAME")
+        NET_WM_STATE = display.intern_atom("_NET_WM_STATE")
+        NET_WM_STATE_HIDDEN = display.intern_atom("_NET_WM_STATE_HIDDEN")
+        NET_ACTIVE_WINDOW = display.intern_atom("_NET_ACTIVE_WINDOW")
+
+        folder_lower = folder_name.lower()
+        matched_wid = None
+
+        for wid in prop.value:
+            try:
+                win = display.create_resource_object("window", int(wid))
+                # Try _NET_WM_NAME (UTF-8) first, fall back to WM_NAME
+                title_prop = win.get_full_property(NET_WM_NAME, Xlib.X.AnyPropertyType)
+                if title_prop and title_prop.value:
+                    raw = title_prop.value
+                    title = (
+                        raw.decode("utf-8", errors="replace")
+                        if isinstance(raw, (bytes, bytearray))
+                        else str(raw)
+                    )
+                else:
+                    title_prop2 = win.get_full_property(WM_NAME, Xlib.X.AnyPropertyType)
+                    if title_prop2 and title_prop2.value:
+                        raw = title_prop2.value
+                        title = (
+                            raw.decode("latin-1", errors="replace")
+                            if isinstance(raw, (bytes, bytearray))
+                            else str(raw)
+                        )
+                    else:
+                        continue
+
+                if folder_lower in title.lower():
+                    matched_wid = int(wid)
+                    break
+            except Exception:
+                continue
+
+        if matched_wid is None:
+            display.close()
+            return False
+
+        # Restore from minimized state (_NET_WM_STATE_HIDDEN) if needed
+        win = display.create_resource_object("window", matched_wid)
+        state_prop = win.get_full_property(NET_WM_STATE, Xlib.X.AnyPropertyType)
+        is_hidden = False
+        if state_prop and state_prop.value:
+            is_hidden = NET_WM_STATE_HIDDEN in list(state_prop.value)
+
+        if is_hidden:
+            # Send _NET_WM_STATE remove for _NET_WM_STATE_HIDDEN
+            display.intern_atom("WM_CHANGE_STATE")
+            unmap_event = Xlib.protocol.event.ClientMessage(
+                window=win,
+                client_type=NET_WM_STATE,
+                data=(32, [0, int(NET_WM_STATE_HIDDEN), 0, 0, 0]),  # 0=remove
+            )
+            mask = Xlib.X.SubstructureRedirectMask | Xlib.X.SubstructureNotifyMask
+            root.send_event(unmap_event, event_mask=mask)
+
+        # Activate (raise + focus)
+        activate_event = Xlib.protocol.event.ClientMessage(
+            window=win,
+            client_type=NET_ACTIVE_WINDOW,
+            data=(32, [2, Xlib.X.CurrentTime, 0, 0, 0]),
+        )
+        mask = Xlib.X.SubstructureRedirectMask | Xlib.X.SubstructureNotifyMask
+        root.send_event(activate_event, event_mask=mask)
+        display.flush()
+        display.close()
+        logger.debug(
+            f"raise_window_for_folder X11: raised window {matched_wid} for {folder_name!r}"
+        )
+        return True
+
+    except (OSError, ValueError, RuntimeError) as e:
+        logger.error(f"raise_window_for_folder X11 failed: {e}")
+        return False

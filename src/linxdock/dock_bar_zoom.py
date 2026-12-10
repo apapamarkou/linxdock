@@ -43,7 +43,8 @@ class DockBarZoom:
         done = True
 
         # --- icon scales ---
-        for i in range(len(self._scales)):
+        n = min(len(self._scales), len(self._target_scales))
+        for i in range(n):
             diff = self._target_scales[i] - self._scales[i]
             if abs(diff) > 0.005:
                 self._scales[i] += diff * _ZOOM_LERP

@@ -287,7 +287,7 @@ class FolderPopup(QWidget):
         else:
             grid_host = QWidget()
             layout = QGridLayout(grid_host)
-            layout.setSpacing(16)
+            layout.setSpacing(24)
             layout.setContentsMargins(16, 16, 16, 16)
 
             for i, app in enumerate(self.apps):
@@ -350,8 +350,24 @@ def _file_icon_provider() -> QFileIconProvider:
 
 
 def _open_path(path: str):
-    """Open a file or directory with the default application via xdg-open."""
+    """Open a file or directory with the default application.
+
+    For directories, tries to raise an existing file manager window showing
+    the folder first (via window_control.raise_window_for_folder).  Falls
+    back to xdg-open if no matching window is found or the raise fails.
+    """
     import subprocess
+    from pathlib import Path as _Path
+
+    if _Path(path).is_dir():
+        try:
+            from linxdock import window_control
+
+            if window_control.raise_window_for_folder(path):
+                logger.debug("raise_window_for_folder succeeded for %s", path)
+                return
+        except Exception as exc:
+            logger.debug("raise_window_for_folder error for %s: %s", path, exc)
 
     try:
         subprocess.Popen(["xdg-open", path])
@@ -540,7 +556,7 @@ class _FileTile(QWidget):
         self._pixmap = ico.pixmap(QSize(tile_size, tile_size))
         self.setFixedSize(tile_size + 12, tile_size + 26)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setToolTip(file_path.name)
+        self.setToolTip(str(file_path))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def mousePressEvent(self, event):
@@ -1337,7 +1353,7 @@ class HomeFolderPopup(QWidget):
         cols = _GRID_MAX_COLS
         tile_size = self._config.icon_size
         layout = QGridLayout(host)
-        layout.setSpacing(10)
+        layout.setSpacing(18)
         layout.setContentsMargins(12, 12, 12, 12)
 
         # Top-left cell (0,0): open-folder arrow
