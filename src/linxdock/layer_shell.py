@@ -494,5 +494,3 @@ def apply_overlay(qwindow) -> bool:
 
     logger.info("apply_overlay: OVERLAY layer-shell surface configured")
     return True
-
-

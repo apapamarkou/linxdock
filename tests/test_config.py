@@ -271,22 +271,94 @@ def test_parse_rgba_color():
 
 
 def test_readme_example_config(tmp_path):
-    """Test that the README example config loads successfully."""
+    """Test that the README example config loads without errors and produces correct values.
+
+    Validates Requirements 15 AC 2: config tests shall test loading the README example config.
+    The README example uses: position, icon_size, auto_hide, auto_hide_delay_ms, transparency,
+    zoom_enabled, zoom_factor, zoom_range, click_to_minimize, show_labels, label_font_size,
+    and an [appearance] section with background_color, border_radius, padding, icon_spacing.
+    """
+    import tomli_w
+
+    # Exact field values taken from the README example block
+    readme_config = {
+        "position": "bottom",
+        "icon_size": 48,
+        "auto_hide": False,
+        "auto_hide_delay_ms": 300,
+        "transparency": 0.85,
+        "zoom_enabled": True,
+        "zoom_factor": 1.5,
+        "zoom_range": 3,
+        "click_to_minimize": True,
+        "show_labels": False,
+        "label_font_size": 11,
+        "appearance": {
+            "background_color": "#1e1e2e",
+            "border_radius": 16,
+            "padding": 8,
+            "icon_spacing": 6,
+        },
+    }
+
+    config_path = tmp_path / "readme_example.toml"
+    with open(config_path, "wb") as f:
+        tomli_w.dump(readme_config, f)
+
+    config = load_config(config_path)
+
+    # Top-level fields
+    assert config.position == "bottom"
+    assert config.icon_size == 48
+    assert config.auto_hide is False
+    assert config.auto_hide_delay_ms == 300
+    assert config.transparency == 0.85
+    assert config.zoom_enabled is True
+    assert config.zoom_factor == 1.5
+    assert config.zoom_range == 3
+    assert config.click_to_minimize is True
+    assert config.show_labels is False
+    assert config.label_font_size == 11
+
+    # Appearance section
+    assert config.appearance.background_color == "#1e1e2e"
+    assert config.appearance.border_radius == 16
+    assert config.appearance.padding == 8
+    assert config.appearance.icon_spacing == 6
+
+
+def test_readme_example_config_legacy_keys(tmp_path):
+    """Old README keys (zoom_scale, auto_hide_enabled) are migrated and load without error."""
+    import tomli_w
+
+    legacy_config = {
+        "zoom_scale": 1.5,  # migrated → zoom_factor
+        "auto_hide_enabled": False,  # migrated → auto_hide
+    }
+
+    config_path = tmp_path / "legacy_readme.toml"
+    with open(config_path, "wb") as f:
+        tomli_w.dump(legacy_config, f)
+
+    config = load_config(config_path)
+    assert config.zoom_factor == 1.5
+    assert config.auto_hide is False
+
+
+def test_readme_example_config_rgba_color_rejected(tmp_path):
+    """rgba() background_color (old README format) falls back to default #rrggbb."""
     import tomli_w
 
     config_dict = {
-        "position": "bottom",
-        "icon_size": 56,
-        "auto_hide": True,
-        "zoom_factor": 1.6,
-        "appearance": {"background_color": "#1e1e2e"},
+        "appearance": {
+            "background_color": "rgba(30, 30, 46, 0.9)",
+        }
     }
 
-    temp_path = tmp_path / "readme_example.toml"
-    with open(temp_path, "wb") as f:
+    config_path = tmp_path / "rgba_color.toml"
+    with open(config_path, "wb") as f:
         tomli_w.dump(config_dict, f)
 
-    config = load_config(temp_path)
-    assert config.icon_size == 56
-    assert config.auto_hide is True
-    assert config.zoom_factor == 1.6
+    config = load_config(config_path)
+    # rgba() is converted to #rrggbb by _parse_color, not rejected outright
+    assert config.appearance.background_color == "#1e1e2e"

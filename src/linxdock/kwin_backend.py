@@ -17,9 +17,7 @@ from PyQt6.QtDBus import (
 
 logger = logging.getLogger(__name__)
 
-_SERVICE = (
-    "io.github.linxdock.kwin"  # dedicated name: the main 'io.github.linxdock'
-)
+_SERVICE = "io.github.linxdock.kwin"  # dedicated name: the main 'io.github.linxdock'
 # name is (re)taken by dbus_adapter.py (QtDBus), which would steal KWin's
 # callDBus deliveries away from this object and break window tracking.
 _PATH = "/kwin"

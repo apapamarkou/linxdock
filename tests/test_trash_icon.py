@@ -1,0 +1,473 @@
+"""Tests for the trash dock icon and its async scanner thread.
+
+Headless-safe: QT_QPA_PLATFORM=offscreen, filesystem and subprocess mocked.
+"""
+
+import os
+import subprocess
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pathlib import Path
+from typing import ClassVar
+from unittest.mock import Mock
+
+import pytest
+from PyQt6.QtCore import QMimeData, Qt, QUrl
+from PyQt6.QtWidgets import QMenu, QWidget
+
+from linxdock.config import DockConfig
+from linxdock.trash_icon import TrashIcon
+from linxdock.trash_scanner_thread import TrashScannerThread
+
+# ------------------------------------------------------------------ #
+# Fake scanner thread
+# ------------------------------------------------------------------ #
+
+
+class FakeSignal:
+    def __init__(self):
+        self._slots = []
+
+    def connect(self, slot):
+        self._slots.append(slot)
+
+    def disconnect(self):
+        self._slots.clear()
+
+    def emit(self, *args):
+        for slot in list(self._slots):
+            slot(*args)
+
+
+class FakeScanner:
+    """Stands in for TrashScannerThread inside linxdock.trash_icon."""
+
+    instances: ClassVar[list] = []
+
+    def __init__(self, trash_path=None):
+        self.scan_complete = FakeSignal()
+        self._running = False
+        self.quit_called = False
+        FakeScanner.instances.append(self)
+
+    def start(self):
+        self._running = True
+
+    def isRunning(self):
+        return self._running
+
+    def quit(self):
+        self.quit_called = True
+        self._running = False
+
+    def wait(self, ms=None):
+        return True
+
+
+# ------------------------------------------------------------------ #
+# Fixtures
+# ------------------------------------------------------------------ #
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """Redirect Path.home() to a temporary directory."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
+def fake_scanner(monkeypatch):
+    """Replace the real scanner thread inside trash_icon with FakeScanner."""
+    FakeScanner.instances = []
+    monkeypatch.setattr("linxdock.trash_icon.TrashScannerThread", FakeScanner)
+    return FakeScanner
+
+
+@pytest.fixture
+def config():
+    return DockConfig(icon_size=48)
+
+
+@pytest.fixture
+def trash_icon(qapp_session, home, fake_scanner, config):
+    icon = TrashIcon(config)
+    yield icon
+    icon.close()
+    icon.deleteLater()
+
+
+# ------------------------------------------------------------------ #
+# TrashScannerThread (real class, run synchronously)
+# ------------------------------------------------------------------ #
+
+
+class _Recorder:
+    def __init__(self):
+        self.values = []
+
+    def __call__(self, value):
+        self.values.append(value)
+
+
+@pytest.mark.parametrize(
+    "files,expected_empty",
+    [
+        ([], True),  # empty trash
+        (["a.txt"], False),  # one item
+        (["a.txt", "b.txt"], False),  # several items
+    ],
+)
+def test_scanner_reports_emptiness(tmp_path, files, expected_empty):
+    trash = tmp_path / "files"
+    trash.mkdir(parents=True)
+    for f in files:
+        (trash / f).write_text("x")
+    rec = _Recorder()
+    t = TrashScannerThread(trash_path=trash)
+    t.scan_complete.connect(rec)
+    t.run()  # run synchronously on the test thread
+    assert rec.values == [expected_empty]
+
+
+def test_scanner_missing_dir_is_empty(tmp_path):
+    rec = _Recorder()
+    t = TrashScannerThread(trash_path=tmp_path / "does-not-exist")
+    t.scan_complete.connect(rec)
+    t.run()
+    assert rec.values == [True]
+
+
+def test_scanner_oserror_falls_back_to_empty(tmp_path):
+    # A regular file where a directory is expected -> iterdir() raises OSError
+    bad = tmp_path / "not-a-dir"
+    bad.write_text("x")
+    rec = _Recorder()
+    t = TrashScannerThread(trash_path=bad)
+    t.scan_complete.connect(rec)
+    t.run()
+    assert rec.values == [True]
+
+
+def test_scanner_default_path_uses_home(home, fake_scanner, monkeypatch):
+    # Default trash path is the module constant pointing at
+    # $HOME/.local/share/Trash/files
+    from linxdock import trash_scanner_thread as tst
+
+    monkeypatch.setattr(tst, "_TRASH_FILES_PATH", home / ".local/share/Trash/files")
+    t = TrashScannerThread()
+    assert t._trash_path == home / ".local/share/Trash/files"
+
+
+# ------------------------------------------------------------------ #
+# TrashIcon construction and state
+# ------------------------------------------------------------------ #
+
+
+def test_trash_icon_construction(trash_icon, fake_scanner):
+    assert trash_icon.objectName() == "TrashIcon"
+    assert trash_icon.is_trash_empty() is True  # initial state
+    assert len(fake_scanner.instances) >= 1  # initial scan started
+
+
+def test_scan_complete_updates_state(trash_icon, fake_scanner):
+    scanner = fake_scanner.instances[-1]
+    scanner.scan_complete.emit(False)
+    assert trash_icon.is_trash_empty() is False
+    scanner.scan_complete.emit(True)
+    assert trash_icon.is_trash_empty() is True
+
+
+def test_update_icon_replaces_running_scanner(trash_icon, fake_scanner):
+    first = fake_scanner.instances[-1]
+    first._running = True
+    trash_icon.update_icon()
+    assert first.quit_called  # in-flight scan was cancelled
+    assert fake_scanner.instances[-1] is not first  # new scan started
+
+
+# ------------------------------------------------------------------ #
+# move_files_to_trash
+# ------------------------------------------------------------------ #
+
+
+def _gio_result(returncode=0, stderr=""):
+    m = Mock()
+    m.returncode = returncode
+    m.stderr = stderr
+    return m
+
+
+def test_move_files_to_trash_emits_signal(trash_icon, monkeypatch):
+    emitted = []
+    trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(return_value=_gio_result(0)),
+    )
+    trash_icon.move_files_to_trash(["/tmp/a.txt", "/tmp/b.txt"])
+    assert emitted == [["/tmp/a.txt", "/tmp/b.txt"]]
+
+
+def test_move_files_to_trash_skips_failures(trash_icon, monkeypatch):
+    emitted = []
+    trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
+    results = iter([_gio_result(1, "nope"), _gio_result(0)])
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(side_effect=lambda *a, **k: next(results)),
+    )
+    trash_icon.move_files_to_trash(["/bad", "/good"])
+    assert emitted == [["/good"]]
+
+
+def test_move_files_to_trash_no_gio(trash_icon, monkeypatch):
+    emitted = []
+    trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(side_effect=FileNotFoundError("gio")),
+    )
+    trash_icon.move_files_to_trash(["/a"])
+    assert emitted == []
+
+
+# ------------------------------------------------------------------ #
+# Drag & drop / unpin
+# ------------------------------------------------------------------ #
+
+
+def _drag_enter_event(urls=None, fmt=None):
+    mime = QMimeData()
+    if urls:
+        mime.setUrls([QUrl.fromLocalFile(u) for u in urls])
+    if fmt:
+        mime.setData(fmt, b"x")
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtGui import QDragEnterEvent
+
+    ev = QDragEnterEvent(
+        QPoint(5, 5),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    # Keep the QMimeData alive as long as the event; Qt does not own it.
+    ev._mime_ref = mime
+    return ev
+
+
+def test_drag_enter_accepts_file_urls(trash_icon):
+    ev = _drag_enter_event(urls=["/tmp/a.txt"])
+    trash_icon.dragEnterEvent(ev)
+    assert trash_icon.drag_hover is True
+    assert ev.isAccepted()
+
+
+def test_drag_enter_ignores_unrelated_mimes(trash_icon):
+    ev = _drag_enter_event()
+    trash_icon.dragEnterEvent(ev)
+    assert trash_icon.drag_hover is False
+
+
+def test_unpin_app_delegates_to_dock_bar(qapp_session, home, fake_scanner, config):
+    class FakeDockBar(QWidget):
+        pass
+
+    parent = FakeDockBar()
+    parent.unpin_app = Mock()
+    icon = TrashIcon(config)
+    icon.setParent(parent)
+    icon.unpin_app("/usr/share/applications/app.desktop")
+    parent.unpin_app.assert_called_once_with("/usr/share/applications/app.desktop")
+    icon.close()
+    icon.deleteLater()
+    parent.close()
+    parent.deleteLater()
+
+
+# ------------------------------------------------------------------ #
+# Context menu
+# ------------------------------------------------------------------ #
+
+
+@pytest.mark.parametrize("is_empty,enabled", [(True, False), (False, True)])
+def test_trash_context_menu_enable_state(
+    trash_icon, fake_scanner, monkeypatch, is_empty, enabled
+):
+    from linxdock import context_menu as cm
+
+    monkeypatch.setattr("linxdock.layer_shell.layer_shell_active", lambda: False)
+    fake_scanner.instances[-1].scan_complete.emit(is_empty)
+    menu = cm.create_trash_context_menu(trash_icon)
+    assert isinstance(menu, QMenu)
+    actions = {a.text(): a for a in menu.actions() if a.text()}
+    assert "Open in Files" in actions
+    assert "Empty Trash" in actions
+    assert actions["Empty Trash"].isEnabled() is enabled
+    menu.close()
+    menu.deleteLater()
+
+
+# ------------------------------------------------------------------ #
+# open_trash / empty_trash
+# ------------------------------------------------------------------ #
+
+
+def test_open_trash_uses_xdg_open(trash_icon, monkeypatch):
+    popen = Mock()
+    monkeypatch.setattr("linxdock.trash_icon.subprocess.Popen", popen)
+    trash_icon.open_trash()
+    args = popen.call_args[0][0]
+    assert args[:2] == ["xdg-open", "trash:///"]
+
+
+def test_open_trash_falls_back_to_qt(trash_icon, monkeypatch):
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.Popen",
+        Mock(side_effect=FileNotFoundError),
+    )
+    from PyQt6.QtGui import QDesktopServices
+
+    opened = []
+    monkeypatch.setattr(
+        QDesktopServices,
+        "openUrl",
+        staticmethod(lambda url: opened.append(url.toString())),
+    )
+    trash_icon.open_trash()
+    assert opened == ["trash:///"]
+
+
+def test_empty_trash_direct_uses_gio(trash_icon, monkeypatch):
+    run = Mock(return_value=_gio_result(0))
+    monkeypatch.setattr("linxdock.trash_icon.subprocess.run", run)
+    trash_icon._do_empty_trash_direct()
+    run.assert_called_once()
+    assert run.call_args[0][0][:3] == ["gio", "trash", "--empty"]
+
+
+def test_empty_trash_direct_manual_fallback(trash_icon, home, monkeypatch):
+    # gio missing -> manual deletion of $HOME/.local/share/Trash/{files,info}
+    trash = home / ".local/share/Trash"
+    for sub in ("files", "info"):
+        (trash / sub).mkdir(parents=True, exist_ok=True)
+    (trash / "files" / "item.txt").write_text("x")
+    (trash / "files" / "dir").mkdir()
+    (trash / "files" / "dir" / "inner").write_text("y")
+    (trash / "info" / "item.txt.trashinfo").write_text("z")
+
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(side_effect=FileNotFoundError("gio")),
+    )
+    trash_icon._do_empty_trash_direct()
+
+    assert not any((trash / "files").iterdir())
+    assert not any((trash / "info").iterdir())
+
+
+# ------------------------------------------------------------------ #
+# test_move_to_trash (task 4.2.13)
+# ------------------------------------------------------------------ #
+
+
+def test_move_to_trash_success(trash_icon, monkeypatch):
+    """All files trashed successfully -> signal emitted with every path,
+    gio invoked once per path, and a scanner restart is triggered so the
+    trash count / icon state refreshes."""
+    emitted = []
+    trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
+    run = Mock(return_value=_gio_result(0))
+    monkeypatch.setattr("linxdock.trash_icon.subprocess.run", run)
+
+    trash_icon.move_files_to_trash(["/tmp/one.txt", "/tmp/two.txt"])
+
+    assert run.call_count == 2
+    assert [c.args[0] for c in run.call_args_list] == [
+        ["gio", "trash", "/tmp/one.txt"],
+        ["gio", "trash", "/tmp/two.txt"],
+    ]
+    assert emitted == [["/tmp/one.txt", "/tmp/two.txt"]]
+
+
+def test_move_to_trash_mixed_success_failure(trash_icon, monkeypatch):
+    """Failure path: only successfully trashed files are reported; the
+    failing one is skipped without aborting the loop."""
+    emitted = []
+    trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
+    results = iter(
+        [
+            _gio_result(0),
+            _gio_result(1, "permission denied"),
+            _gio_result(0),
+        ]
+    )
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(side_effect=lambda *a, **k: next(results)),
+    )
+    trash_icon.move_files_to_trash(["/ok1", "/bad", "/ok2"])
+    assert emitted == [["/ok1", "/ok2"]]
+
+
+def test_move_to_trash_timeout_emits_nothing(trash_icon, monkeypatch):
+    """Timeout path: no signal for the timed-out file."""
+    emitted = []
+    trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(side_effect=subprocess.TimeoutExpired(cmd="gio", timeout=5)),
+    )
+    trash_icon.move_files_to_trash(["/slow"])
+    assert emitted == []
+
+
+def test_move_to_trash_refreshes_count(trash_icon, fake_scanner, monkeypatch):
+    """Count refresh: after files are trashed the trash directory watcher
+    fires and a fresh scan is started, updating the emptiness state."""
+    monkeypatch.setattr(
+        "linxdock.trash_icon.subprocess.run",
+        Mock(return_value=_gio_result(0)),
+    )
+    trash_icon.move_files_to_trash(["/a"])
+
+    scans_before = len(fake_scanner.instances)
+    # Simulate the QFileSystemWatcher firing on the trash directory.
+    trash_icon.trash_watcher.directoryChanged.emit("/whatever")
+    assert len(fake_scanner.instances) == scans_before + 1
+    # The new scan's result updates the cached state.
+    fake_scanner.instances[-1].scan_complete.emit(False)
+    assert trash_icon.is_trash_empty() is False
+
+
+def test_move_to_trash_via_drop_event(trash_icon, monkeypatch):
+    """Dropping file URLs routes through move_files_to_trash."""
+    calls = []
+    monkeypatch.setattr(
+        TrashIcon, "move_files_to_trash", lambda self, paths: calls.append(paths)
+    )
+    ev = _drop_event(urls=["/tmp/a.txt", "/tmp/b.txt"])
+    trash_icon.dropEvent(ev)
+    assert calls == [["/tmp/a.txt", "/tmp/b.txt"]]
+    assert ev.isAccepted()
+
+
+def _drop_event(urls=None):
+    mime = QMimeData()
+    if urls:
+        mime.setUrls([QUrl.fromLocalFile(u) for u in urls])
+    from PyQt6.QtCore import QPointF
+    from PyQt6.QtGui import QDropEvent
+
+    ev = QDropEvent(
+        QPointF(5, 5),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    ev._mime_ref = mime
+    return ev

@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 from PyQt6.QtCore import QObject
 from PyQt6.QtDBus import QDBusAbstractAdaptor, QDBusMessage
+from PyQt6.QtWidgets import QApplication
 
 # ---------------------------------------------------------------------------
 # Module-level imports (real PyQt6 — no stubs needed, QtDBus is available)
@@ -596,3 +597,328 @@ class TestErrorResponses:
         result = adapter.SetBadge("/nonexistent/app.desktop", 1000)
         assert result.startswith("error: invalid desktop_path")
         dock_bar.handle_set_badge.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Task 4.2.8: method dispatch with real message arguments
+# ---------------------------------------------------------------------------
+
+
+def _method_call(member: str):
+    return QDBusMessage.createMethodCall(
+        DBUS_SERVICE_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE, member
+    )
+
+
+class TestUpdateRunningAppsDispatch:
+    def test_converts_window_ids_to_tuples(self, adapter, dock_bar, monkeypatch):
+        message = _method_call("UpdateRunningApps")
+        message.setArguments(
+            [
+                {
+                    "/usr/share/applications/a.desktop": [101, 102],
+                    "/usr/share/applications/b.desktop": [200],
+                }
+            ]
+        )
+        adapter.UpdateRunningApps(message)
+        dock_bar.update_running_apps.assert_called_once_with(
+            {
+                "/usr/share/applications/a.desktop": [(101, ""), (102, "")],
+                "/usr/share/applications/b.desktop": [(200, "")],
+            }
+        )
+
+    def test_empty_payload_clears_running_apps(self, adapter, dock_bar):
+        message = _method_call("UpdateRunningApps")
+        message.setArguments([{}])
+        adapter.UpdateRunningApps(message)
+        dock_bar.update_running_apps.assert_called_once_with({})
+
+    def test_no_arguments_passes_empty_dict(self, adapter, dock_bar):
+        message = _method_call("UpdateRunningApps")
+        adapter.UpdateRunningApps(message)
+        dock_bar.update_running_apps.assert_called_once_with({})
+
+    def test_non_string_keys_skipped(self, adapter, dock_bar):
+        message = _method_call("UpdateRunningApps")
+        message.setArguments([{42: [1], "/ok/app.desktop": [7]}])
+        adapter.UpdateRunningApps(message)
+        converted = dock_bar.update_running_apps.call_args[0][0]
+        assert converted == {"/ok/app.desktop": [(7, "")]}
+
+    def test_dock_bar_exception_swallowed(self, adapter, dock_bar, caplog):
+        dock_bar.update_running_apps.side_effect = RuntimeError("boom")
+        message = _method_call("UpdateRunningApps")
+        message.setArguments([{"/ok/app.desktop": [1]}])
+        adapter.UpdateRunningApps(message)  # must not raise
+
+
+class TestMethodDispatch:
+    """Each method routes validated input to the correct dock_bar hook."""
+
+    @pytest.fixture
+    def valid_path(self, tmp_path):
+        p = tmp_path / "app.desktop"
+        p.write_text("[Desktop Entry]\nName=T\n")
+        return str(p)
+
+    def test_pin_app_dispatches_to_pin_app(self, adapter, dock_bar, valid_path):
+        adapter.PinApp(valid_path)
+        dock_bar.pin_app.assert_called_once_with(valid_path)
+
+    def test_unpin_app_dispatches_to_unpin_app(self, adapter, dock_bar, valid_path):
+        adapter.UnpinApp(valid_path)
+        dock_bar.unpin_app.assert_called_once_with(valid_path)
+
+    def test_set_badge_dispatches(self, adapter, dock_bar, valid_path):
+        adapter.SetBadge(valid_path, 42)
+        dock_bar.handle_set_badge.assert_called_once_with(valid_path, 42)
+
+    def test_set_progress_dispatches(self, adapter, dock_bar, valid_path):
+        adapter.SetProgress(valid_path, 0.75)
+        dock_bar.handle_set_progress.assert_called_once_with(valid_path, 0.75)
+
+    def test_bounce_app_dispatches(self, adapter, dock_bar, valid_path):
+        adapter.BounceApp(valid_path)
+        dock_bar.handle_bounce_app.assert_called_once_with(valid_path)
+
+    def test_invalid_input_never_reaches_dock_bar(self, adapter, dock_bar):
+        adapter.PinApp("/no/x.desktop")
+        adapter.UnpinApp("")
+        adapter.SetBadge("/no/x.desktop", 1)
+        adapter.SetProgress("/no/x.desktop", 0.5)
+        adapter.BounceApp("bad.txt")
+        assert not dock_bar.method_calls
+
+    def test_get_pinned_apps_dispatches_from_config(self, adapter, dock_bar):
+        dock_bar.config.pinned_apps = ["/a.desktop", "/b.desktop"]
+        assert adapter.GetPinnedApps() == ["/a.desktop", "/b.desktop"]
+
+    def test_get_pinned_apps_missing_config_returns_empty(self, adapter, dock_bar):
+        dock_bar.config.pinned_apps = None
+        assert adapter.GetPinnedApps() == []
+
+
+# ---------------------------------------------------------------------------
+# Task 4.2.8: adapter registration with mocked QDBus
+# ---------------------------------------------------------------------------
+
+
+class _FakeBus:
+    """Stands in for QDBusConnection.sessionBus()."""
+
+    def __init__(self):
+        self.connected = True
+        self.object_registered = True
+        self.service_registered = True
+        self.registered_objects = []
+        self.unregistered_objects = []
+        self._last_error = MagicMock()
+        self._last_error.message.return_value = "mock error"
+
+    def lastError(self):
+        return self._last_error
+
+    def isConnected(self):
+        return self.connected
+
+    def registerObject(self, path, obj, option):
+        if not self.object_registered:
+            return False
+        self.registered_objects.append(path)
+        return True
+
+    def registerService(self, name):
+        return self.service_registered
+
+    def unregisterObject(self, path):
+        self.unregistered_objects.append(path)
+
+
+class TestRegisterDBusAdapter:
+    @pytest.fixture
+    def bus(self, monkeypatch):
+        from PyQt6.QtDBus import QDBusConnection
+
+        fake = _FakeBus()
+        monkeypatch.setattr(QDBusConnection, "sessionBus", lambda: fake)
+        return fake
+
+    def test_successful_registration(self, bus, dock_bar):
+        from linxdock.dbus_adapter import register_dbus_adapter
+
+        host, adapter = register_dbus_adapter(dock_bar)
+        assert host is not None and adapter is not None
+        assert adapter._dock_bar is dock_bar
+        assert bus.registered_objects == [DBUS_OBJECT_PATH]
+
+    def test_bus_not_connected_returns_none(self, bus, dock_bar, caplog):
+        from linxdock.dbus_adapter import register_dbus_adapter
+
+        bus.connected = False
+        with caplog.at_level("ERROR", logger="linxdock.dbus_adapter"):
+            host, adapter = register_dbus_adapter(dock_bar)
+        assert host is None and adapter is None
+        assert any("Cannot connect" in r.message for r in caplog.records)
+
+    def test_object_registration_failure_returns_none(self, bus, dock_bar, caplog):
+        from linxdock.dbus_adapter import register_dbus_adapter
+
+        bus.object_registered = False
+        with caplog.at_level("ERROR", logger="linxdock.dbus_adapter"):
+            host, adapter = register_dbus_adapter(dock_bar)
+        assert host is None and adapter is None
+        assert any(
+            "Failed to register D-Bus object" in r.message for r in caplog.records
+        )
+
+    def test_service_registration_failure_cleans_up_object(self, bus, dock_bar, caplog):
+        from linxdock.dbus_adapter import register_dbus_adapter
+
+        bus.service_registered = False
+        with caplog.at_level("ERROR", logger="linxdock.dbus_adapter"):
+            host, adapter = register_dbus_adapter(dock_bar)
+        assert host is None and adapter is None
+        assert any("Failed to acquire" in r.message for r in caplog.records)
+        # Object registered earlier must be unregistered again.
+        assert bus.unregistered_objects == [DBUS_OBJECT_PATH]
+
+    def test_qtdbus_unavailable_returns_none(self, dock_bar, monkeypatch):
+        import linxdock.dbus_adapter as mod
+
+        monkeypatch.setattr(mod, "HAS_QTDBUS", False)
+        host, adapter = mod.register_dbus_adapter(dock_bar)
+        assert host is None and adapter is None
+
+
+# ---------------------------------------------------------------------------
+# Task 4.2.9: full method coverage — Quit authorization, hook exceptions,
+# GetPinnedApps error path
+# ---------------------------------------------------------------------------
+
+
+def _quit_call(token: str | None = None) -> "QDBusMessage":
+    message = _method_call("Quit")
+    if token is not None:
+        message.setArguments([token])
+    return message
+
+
+class TestQuitAuthorization:
+    """Quit (task 2.4.10): authorized via UID match or LINXDOCK_QUIT_TOKEN."""
+
+    def test_uid_match_authorized(self, adapter, dock_bar, monkeypatch):
+        import os
+
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid", lambda message: os.getuid()
+        )
+        monkeypatch.setattr(QApplication, "quit", lambda: None)
+        assert adapter.Quit(_quit_call()) == "ok"
+
+    def test_token_match_authorized(self, adapter, monkeypatch):
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid", lambda message: None
+        )
+        monkeypatch.setenv("LINXDOCK_QUIT_TOKEN", "secret")
+        monkeypatch.setattr(QApplication, "quit", lambda: None)
+        assert adapter.Quit(_quit_call("secret")) == "ok"
+
+    def test_wrong_token_unauthorized(self, adapter, monkeypatch, caplog):
+        import logging
+
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid", lambda message: None
+        )
+        monkeypatch.setenv("LINXDOCK_QUIT_TOKEN", "secret")
+        monkeypatch.setattr(QApplication, "quit", lambda: None)
+        with caplog.at_level(logging.WARNING):
+            result = adapter.Quit(_quit_call("wrong"))
+        assert result.startswith("error: unauthorized")
+        assert "token" in result
+        assert any("unauthorized Quit" in r.message for r in caplog.records)
+
+    def test_no_token_configured_unauthorized(self, adapter, monkeypatch):
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid", lambda message: None
+        )
+        monkeypatch.delenv("LINXDOCK_QUIT_TOKEN", raising=False)
+        monkeypatch.setattr(QApplication, "quit", lambda: None)
+        result = adapter.Quit(_quit_call())
+        assert result.startswith("error: unauthorized")
+
+    def test_uid_mismatch_unauthorized(self, adapter, monkeypatch):
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid", lambda message: 4242
+        )
+        monkeypatch.delenv("LINXDOCK_QUIT_TOKEN", raising=False)
+        monkeypatch.setattr(QApplication, "quit", lambda: None)
+        result = adapter.Quit(_quit_call())
+        assert result.startswith("error: unauthorized")
+        assert "4242" in result
+
+    def test_quit_does_not_call_qapplication_when_unauthorized(
+        self, adapter, monkeypatch
+    ):
+        from PyQt6.QtWidgets import QApplication
+
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid", lambda message: None
+        )
+        monkeypatch.setenv("LINXDOCK_QUIT_TOKEN", "secret")
+        quit_calls = []
+        monkeypatch.setattr(QApplication, "quit", lambda: quit_calls.append(1))
+        adapter.Quit(_quit_call("wrong"))
+        assert quit_calls == []
+
+
+class TestHookExceptionErrorResponses:
+    """A failing dock_bar hook yields a structured error, not an exception."""
+
+    @pytest.fixture
+    def valid_path(self, tmp_path):
+        p = tmp_path / "app.desktop"
+        p.write_text("[Desktop Entry]\nName=T\n")
+        return str(p)
+
+    def test_pin_app_hook_failure(self, adapter, dock_bar, valid_path):
+        dock_bar.pin_app.side_effect = RuntimeError("boom")
+        result = adapter.PinApp(valid_path)
+        assert result.startswith("error: pin failed")
+
+    def test_unpin_app_hook_failure(self, adapter, dock_bar, valid_path):
+        dock_bar.unpin_app.side_effect = RuntimeError("boom")
+        result = adapter.UnpinApp(valid_path)
+        assert result.startswith("error: unpin failed")
+
+    def test_set_progress_hook_failure(self, adapter, dock_bar, valid_path):
+        dock_bar.handle_set_progress.side_effect = RuntimeError("boom")
+        result = adapter.SetProgress(valid_path, 0.5)
+        assert result.startswith("error: set progress failed")
+
+    def test_bounce_app_hook_failure(self, adapter, dock_bar, valid_path):
+        dock_bar.handle_bounce_app.side_effect = RuntimeError("boom")
+        result = adapter.BounceApp(valid_path)
+        assert result.startswith("error: bounce failed")
+
+    def test_hook_failures_logged_as_errors(
+        self, adapter, dock_bar, valid_path, caplog
+    ):
+        import logging
+
+        dock_bar.pin_app.side_effect = RuntimeError("boom")
+        with caplog.at_level(logging.ERROR, logger="linxdock.dbus_adapter"):
+            adapter.PinApp(valid_path)
+        assert any("PinApp failed" in r.message for r in caplog.records)
+
+
+class TestGetPinnedAppsErrorPath:
+    """GetPinnedApps when config.pinned_apps access raises."""
+
+    def test_pinned_apps_property_raises_returns_empty(self, adapter, dock_bar):
+        from unittest.mock import PropertyMock
+
+        mock_config = dock_bar.config
+        type(mock_config).pinned_apps = PropertyMock(side_effect=RuntimeError("x"))
+        assert adapter.GetPinnedApps() == []

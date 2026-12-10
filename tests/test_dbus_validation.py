@@ -138,6 +138,39 @@ class TestNonStringPathRejected:
 
 
 # ---------------------------------------------------------------------------
+# 3b. desktop_path pointing to a directory rejected for every method
+# ---------------------------------------------------------------------------
+
+
+class TestDirectoryPathRejected:
+    @pytest.mark.parametrize("method", METHODS)
+    def test_directory_path_returns_error(self, adapter, dock_bar, tmp_path, method):
+        (tmp_path / "app.desktop").mkdir()  # directory, not a file
+        dir_path = str(tmp_path / "app.desktop")
+        result = make_call(
+            adapter, method, dir_path, 3 if method == "SetBadge" else 0.5
+        )
+        assert result.startswith("error: invalid desktop_path")
+        assert "does not exist" in result
+        assert not dock_bar.method_calls
+
+    @pytest.mark.parametrize("method", METHODS)
+    def test_directory_path_logged_as_warning(self, adapter, tmp_path, method, caplog):
+        (tmp_path / "app.desktop").mkdir()
+        with caplog.at_level(logging.WARNING):
+            make_call(
+                adapter,
+                method,
+                str(tmp_path / "app.desktop"),
+                3 if method == "SetBadge" else 0.5,
+            )
+        assert any(
+            r.levelno == logging.WARNING and "does not exist" in r.getMessage()
+            for r in caplog.records
+        )
+
+
+# ---------------------------------------------------------------------------
 # 4. Badge count out of range rejected with error response
 # ---------------------------------------------------------------------------
 
