@@ -7,6 +7,7 @@ import sys
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 
+from . import __version__
 from .config import load_config
 from .dock_window import DockWindow
 
@@ -25,7 +26,7 @@ def setup_logging():
 def main():
     """Main entry point."""
     setup_logging()
-    logger.info("Starting linxdock v0.1.0")
+    logger.info("Starting linxdock v%s", __version__)
 
     # Check for display environment
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
