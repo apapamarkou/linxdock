@@ -2,14 +2,13 @@
 
 import logging
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -49,31 +48,61 @@ class PreferencesDialog(QDialog):
         self.config = config
         self.setWindowTitle("linxdock Preferences")
         self.setMinimumWidth(500)
+
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(150)
+        self._save_timer.timeout.connect(self._do_save)
+
         self.setup_ui()
 
     def setup_ui(self):
         """Create dialog UI."""
         layout = QVBoxLayout(self)
 
-        # Tab widget
         self.tabs = QTabWidget()
         self.tabs.addTab(self.create_appearance_tab(), "Appearance")
         self.tabs.addTab(self.create_behavior_tab(), "Behavior")
         self.tabs.addTab(self.create_advanced_tab(), "Advanced")
         layout.addWidget(self.tabs)
 
-        # Button box
-        button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok
-            | QDialogButtonBox.StandardButton.Cancel
-            | QDialogButtonBox.StandardButton.Apply
-        )
-        button_box.accepted.connect(self.accept_changes)
-        button_box.rejected.connect(self.reject)
-        button_box.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(
-            self.apply_changes
-        )
-        layout.addWidget(button_box)
+        # Wire all change signals to the debounce scheduler
+        self._connect_change_signals()
+
+    def _connect_change_signals(self):
+        """Connect every widget's change signal to _schedule_save()."""
+        # Appearance tab
+        self.icon_size_spinbox.valueChanged.connect(self._schedule_save)
+        self.transparency_slider.valueChanged.connect(self._schedule_save)
+        self.position_combo.currentIndexChanged.connect(self._schedule_save)
+        self.border_radius_slider.valueChanged.connect(self._schedule_save)
+        self.icon_spacing_combo.currentIndexChanged.connect(self._schedule_save)
+
+        # Behavior tab
+        self.auto_hide_checkbox.toggled.connect(self._schedule_save)
+        self.auto_hide_delay_spinbox.valueChanged.connect(self._schedule_save)
+        self.zoom_enabled_checkbox.toggled.connect(self._schedule_save)
+        self.zoom_factor_slider.valueChanged.connect(self._schedule_save)
+        self.show_labels_checkbox.toggled.connect(self._schedule_save)
+        self.label_font_size_spinbox.valueChanged.connect(self._schedule_save)
+        self.confirm_trash_drop_checkbox.toggled.connect(self._schedule_save)
+        self.confirm_folder_drop_checkbox.toggled.connect(self._schedule_save)
+
+        # Advanced tab
+        self.multi_monitor_combo.currentIndexChanged.connect(self._schedule_save)
+        self.workspace_awareness_checkbox.toggled.connect(self._schedule_save)
+
+    def _schedule_save(self):
+        """Restart the 150 ms debounce timer."""
+        self._save_timer.start()
+
+    def _do_save(self):
+        """Persist config and emit config_changed."""
+        new_config = self.get_config()
+        save_config(new_config)
+        self.config = new_config
+        self.config_changed.emit(new_config)
+        logger.info("Configuration saved (auto-save)")
 
     def create_appearance_tab(self) -> QWidget:
         """Create Appearance tab."""
@@ -88,7 +117,7 @@ class PreferencesDialog(QDialog):
         self.icon_size_spinbox = QSpinBox()
         self.icon_size_spinbox.setRange(32, 128)
         self.icon_size_spinbox.setValue(self.config.icon_size)
-        # Bidirectional link
+        # Bidirectional link (only spinbox drives save to avoid double-fire)
         self.icon_size_slider.valueChanged.connect(self.icon_size_spinbox.setValue)
         self.icon_size_spinbox.valueChanged.connect(self.icon_size_slider.setValue)
         icon_size_layout.addWidget(self.icon_size_slider)
@@ -206,6 +235,20 @@ class PreferencesDialog(QDialog):
         )
         layout.addRow("Label Font Size:", self.label_font_size_spinbox)
 
+        # Confirm before moving to trash
+        self.confirm_trash_drop_checkbox = QCheckBox()
+        self.confirm_trash_drop_checkbox.setChecked(self.config.confirm_trash_drop)
+        layout.addRow(
+            "Confirm before moving to trash:", self.confirm_trash_drop_checkbox
+        )
+
+        # Confirm before moving into folder
+        self.confirm_folder_drop_checkbox = QCheckBox()
+        self.confirm_folder_drop_checkbox.setChecked(self.config.confirm_folder_drop)
+        layout.addRow(
+            "Confirm before moving into folder:", self.confirm_folder_drop_checkbox
+        )
+
         return tab
 
     def create_advanced_tab(self) -> QWidget:
@@ -245,11 +288,12 @@ class PreferencesDialog(QDialog):
         )
 
     def choose_bg_color(self):
-        """Open color picker for background color."""
+        """Open color picker for background color; save only on accept."""
         color = QColorDialog.getColor(self._bg_color, self, "Choose Background Color")
         if color.isValid():
             self._bg_color = color
             self._update_bg_button()
+            self._schedule_save()
 
     def get_config(self) -> DockConfig:
         """Build DockConfig from current widget values."""
@@ -289,19 +333,6 @@ class PreferencesDialog(QDialog):
             home_folder_views=self.config.home_folder_views,
             multi_monitor=multi_monitor_map[self.multi_monitor_combo.currentIndex()],
             workspace_awareness=self.workspace_awareness_checkbox.isChecked(),
+            confirm_trash_drop=self.confirm_trash_drop_checkbox.isChecked(),
+            confirm_folder_drop=self.confirm_folder_drop_checkbox.isChecked(),
         )
-
-    def apply_changes(self):
-        """Apply changes without closing."""
-        new_config = self.get_config()
-        save_config(new_config)
-        self.config = (
-            new_config  # keep self.config in sync so repeated Apply is idempotent
-        )
-        self.config_changed.emit(new_config)
-        logger.info("Configuration applied")
-
-    def accept_changes(self):
-        """Apply changes and close."""
-        self.apply_changes()
-        self.accept()

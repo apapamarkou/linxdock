@@ -33,6 +33,7 @@ Issues = "https://github.com/apapamarkou/linxdock/issues"
 
 [project.scripts]
 linxdock = "linxdock.main:main"
+linxdock-preferences = "linxdock.preferences_main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/linxdock"]
