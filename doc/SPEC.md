@@ -1,3 +1,7 @@
+> **⚠️ Historical Design Document**
+> This document reflects the original design intent and may not accurately reflect the current implementation.
+> For current configuration options, see [PREFERENCES_SPEC.md](PREFERENCES_SPEC.md). For the current architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 # linxdock Functional Specification
 
 This document provides detailed functional specifications for all features in linxdock. Each feature includes user stories, acceptance criteria, edge cases, data structures, and relevant PyQt6 classes.

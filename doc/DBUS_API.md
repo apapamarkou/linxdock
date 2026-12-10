@@ -1,5 +1,7 @@
 # linxdock D-Bus API Reference
 
+> See also: [Architecture — dbus_adapter.py](ARCHITECTURE.md#dbus_adapterpy) · [Architecture — kwin_backend.py](ARCHITECTURE.md#kwin_backendpy) · [Desktop Actions](DESKTOP_ACTIONS.md)
+
 This document describes the complete D-Bus interface for linxdock, including methods, signals, implementation examples, and testing commands.
 
 ## Overview
@@ -24,12 +26,12 @@ Complete D-Bus introspection XML:
     <!-- Methods -->
     <method name="PinApp">
       <arg name="desktop_path" type="s" direction="in"/>
-      <arg name="success" type="b" direction="out"/>
+      <arg name="response" type="s" direction="out"/>
     </method>
     
     <method name="UnpinApp">
       <arg name="desktop_path" type="s" direction="in"/>
-      <arg name="success" type="b" direction="out"/>
+      <arg name="response" type="s" direction="out"/>
     </method>
     
     <method name="GetPinnedApps">
@@ -54,7 +56,10 @@ Complete D-Bus introspection XML:
       <arg name="apps" type="a{sai}" direction="in"/>
     </method>
     
-    <method name="Quit"/>
+    <method name="Quit">
+      <arg name="token" type="s" direction="in"/>
+      <arg name="response" type="s" direction="out"/>
+    </method>
     
     <!-- Signals -->
     <signal name="AppPinned">
@@ -77,25 +82,25 @@ Complete D-Bus introspection XML:
 
 Pin an application to the dock.
 
-**Signature:** `s → b` (string → boolean)
+**Signature:** `s → s` (string → string)
 
 **Parameters:**
 - `desktop_path` (string): Absolute path to .desktop file (e.g., `/usr/share/applications/firefox.desktop`)
 
 **Returns:**
-- `success` (boolean): `true` if pinned successfully, `false` if already pinned or error
+- `response` (string): `"ok"` on success, `"error: <reason>"` on invalid input or failure
 
 **Behavior:**
-1. Validates that .desktop file exists
+1. Validates that .desktop file exists and has a `.desktop` extension
 2. Parses .desktop file to extract metadata
 3. Adds to pinned section of dock
 4. Saves to config.toml
 5. Emits `AppPinned` signal
 
 **Errors:**
-- Returns `false` if file doesn't exist (no exception thrown)
-- Returns `false` if file is invalid
-- Returns `false` if already pinned (idempotent)
+- Returns `"error: ..."` if file doesn't exist
+- Returns `"error: ..."` if path is invalid (directory, wrong extension, too long)
+- Duplicate pins are silently accepted (no error)
 
 **Example:**
 ```python
@@ -106,7 +111,7 @@ dock = bus.get_object('io.github.linxdock', '/io/github/linxdock')
 iface = dbus.Interface(dock, 'io.github.linxdock.Dock1')
 
 success = iface.PinApp('/usr/share/applications/firefox.desktop')
-print(f"Pinned: {success}")
+print(f"Pinned: {success}")  # "ok" or "error: ..."
 ```
 
 ---
@@ -115,13 +120,13 @@ print(f"Pinned: {success}")
 
 Unpin an application from the dock.
 
-**Signature:** `s → b` (string → boolean)
+**Signature:** `s → s` (string → string)
 
 **Parameters:**
 - `desktop_path` (string): Absolute path to .desktop file
 
 **Returns:**
-- `success` (boolean): `true` if unpinned, `false` if not pinned
+- `response` (string): `"ok"` on success, `"error: <reason>"` on invalid input or failure
 
 **Behavior:**
 1. Removes from pinned section
@@ -290,7 +295,13 @@ iface.UpdateRunningApps(running_apps)
 
 Exit linxdock gracefully.
 
-**Signature:** `→ ()` (void → void)
+**Signature:** `s → s` (string → string)
+
+**Parameters:**
+- `token` (string): Authentication token. Pass an empty string `""` for unauthenticated calls; a non-empty token is validated against the caller's UID.
+
+**Returns:**
+- `response` (string): `"ok"` on success, `"error: <reason>"` if the caller is not authorised
 
 **Behavior:**
 1. Saves current configuration
@@ -400,23 +411,23 @@ class DockDBusAdapter(QDBusAbstractAdaptor):
         super().__init__(dock_window)
         self.dock_window = dock_window
     
-    @pyqtSlot(str, result=bool)
-    def PinApp(self, desktop_path: str) -> bool:
+    @pyqtSlot(str, result=str)
+    def PinApp(self, desktop_path: str) -> str:
         """Pin application to dock."""
         logging.info(f"D-Bus: PinApp({desktop_path})")
         success = self.dock_window.dock_bar.pin_app(desktop_path)
         if success:
             self.AppPinned.emit(desktop_path)
-        return success
+        return "ok" if success else "error: pin failed"
     
-    @pyqtSlot(str, result=bool)
-    def UnpinApp(self, desktop_path: str) -> bool:
+    @pyqtSlot(str, result=str)
+    def UnpinApp(self, desktop_path: str) -> str:
         """Unpin application from dock."""
         logging.info(f"D-Bus: UnpinApp({desktop_path})")
         success = self.dock_window.dock_bar.unpin_app(desktop_path)
         if success:
             self.AppUnpinned.emit(desktop_path)
-        return success
+        return "ok" if success else "error: not pinned"
     
     @pyqtSlot(result='as')
     def GetPinnedApps(self) -> list[str]:
@@ -458,11 +469,12 @@ class DockDBusAdapter(QDBusAbstractAdaptor):
         """Update running apps (desktop_path -> window IDs)."""
         self.dock_window.dock_bar.update_running_apps(apps)
     
-    @pyqtSlot()
-    def Quit(self):
-        """Exit linxdock."""
+    @pyqtSlot(str, result=str)
+    def Quit(self, token: str) -> str:
+        """Exit linxdock. Pass empty string for unauthenticated call."""
         logging.info("D-Bus: Quit() called")
         self.dock_window.close()
+        return "ok"
 
 
 def register_dbus_service(dock_window) -> bool:
@@ -505,6 +517,8 @@ def register_dbus_service(dock_window) -> bool:
 
 ## dbus-python Implementation (Client Side)
 
+> **Note:** The `dbus-python` package is no longer a linxdock dependency. The examples below use `dbus-python` as a convenience for external clients that already have it. The linxdock server side uses `PyQt6.QtDBus` exclusively. You can also use `gdbus` from the command line (see section below).
+
 For applications that need to call linxdock from Python:
 
 ```python
@@ -529,8 +543,8 @@ def main():
         dock = dbus.Interface(dock_obj, 'io.github.linxdock.Dock1')
         
         # Pin an app
-        success = dock.PinApp('/usr/share/applications/firefox.desktop')
-        print(f"Pin Firefox: {success}")
+        response = dock.PinApp('/usr/share/applications/firefox.desktop')
+        print(f"Pin Firefox: {response}")  # "ok" or "error: ..."
         
         # Get pinned apps
         pinned = dock.GetPinnedApps()
@@ -653,7 +667,7 @@ gdbus call --session \
   --object-path /io/github/linxdock \
   --method io.github.linxdock.Dock1.PinApp \
   '/usr/share/applications/firefox.desktop'
-# Output: (true,)
+# Output: ('ok',)
 
 # Unpin an app
 gdbus call --session \
@@ -661,7 +675,7 @@ gdbus call --session \
   --object-path /io/github/linxdock \
   --method io.github.linxdock.Dock1.UnpinApp \
   '/usr/share/applications/firefox.desktop'
-# Output: (true,)
+# Output: ('ok',)
 
 # Get pinned apps
 gdbus call --session \
@@ -698,8 +712,9 @@ gdbus call --session \
 gdbus call --session \
   --dest io.github.linxdock \
   --object-path /io/github/linxdock \
-  --method io.github.linxdock.Dock1.Quit
-# Output: ()
+  --method io.github.linxdock.Dock1.Quit \
+  ''
+# Output: ('ok',)
 ```
 
 ### Monitor Signals
@@ -817,9 +832,9 @@ try:
     dock = bus.get_object('io.github.linxdock', '/io/github/linxdock')
     iface = dbus.Interface(dock, 'io.github.linxdock.Dock1')
     
-    success = iface.PinApp('/invalid/path.desktop')
-    if not success:
-        print("Failed to pin app (file doesn't exist or already pinned)")
+    response = iface.PinApp('/invalid/path.desktop')
+    if response.startswith("error:"):
+        print(f"Failed to pin app: {response}")
 
 except dbus.exceptions.DBusException as e:
     if e.get_dbus_name() == 'org.freedesktop.DBus.Error.ServiceUnknown':
@@ -833,7 +848,7 @@ except dbus.exceptions.DBusException as e:
 ### Server-Side Errors
 
 linxdock handles errors gracefully:
-- Invalid .desktop paths → returns `false`, logs warning
+- Invalid .desktop paths → returns `"error: ..."`, logs warning
 - Non-existent icons → logs warning, continues
 - D-Bus registration failure → non-fatal, dock continues without IPC
 

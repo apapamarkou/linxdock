@@ -1,5 +1,7 @@
 # linxdock UI/UX Design
 
+> See also: [Architecture — Component Hierarchy](ARCHITECTURE.md#component-hierarchy) · [Architecture — animations.py](ARCHITECTURE.md#animationspy) · [README](../README.md)
+
 This document provides detailed UI/UX specifications including ASCII mockups, widget hierarchies, style sheets, animations, and interaction patterns.
 
 ## Table of Contents

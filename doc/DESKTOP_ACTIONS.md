@@ -1,5 +1,7 @@
 # Desktop Actions Implementation
 
+> See also: [Architecture — context_menu.py](ARCHITECTURE.md#context_menupy) · [Architecture — desktop_entry.py](ARCHITECTURE.md#desktop_entrypy) · [Functional Spec](SPEC.md)
+
 ## Overview
 
 LinxDock now supports desktop entry actions (also known as "Quicklists" or "Jumplists") in app icon context menus. These are additional ways to invoke an application, as defined in the [freedesktop.org Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry/1.1/extra-actions.html).

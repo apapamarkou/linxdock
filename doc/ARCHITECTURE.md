@@ -1,5 +1,7 @@
 # linxdock Architecture
 
+> See also: [README](../README.md) · [Preferences reference](PREFERENCES_SPEC.md) · [D-Bus API](DBUS_API.md) · [UI/UX Design](UI_UX_DESIGN.md)
+
 This document describes the system architecture, component hierarchy, module organization, and design patterns used in linxdock.
 
 ## Table of Contents
@@ -148,19 +150,19 @@ Each module has a single, well-defined responsibility:
 
 ### Core Modules
 
-#### `/home/user/Projects/linxdock/src/linxdock/__init__.py`
+#### `__init__.py`
 **Responsibility:** Package initialization and version export  
 **Exports:**
-- `__version__`: str = "0.1.0"
+- `__version__`: str — resolved via `importlib.metadata`; falls back to `"0.1.0-dev"` when running from source (package not installed)
 - `__app_name__`: str = "linxdock"
 - `__author__`: str = "linxdock contributors"
 
-**Dependencies:** None  
+**Dependencies:** `importlib.metadata`  
 **Used by:** main.py, setup tools
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/main.py`
+#### `main.py`
 **Responsibility:** Application entry point, QApplication setup, signal handling  
 **Key Functions:**
 - `main() -> int`: Creates QApplication, DockWindow, runs event loop
@@ -181,7 +183,7 @@ Each module has a single, well-defined responsibility:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/dock_window.py`
+#### `dock_window.py`
 **Responsibility:** Main window management, geometry, always-on-top, strut reservation  
 **Classes:**
 - `DockWindow(QMainWindow)`: Main application window
@@ -207,35 +209,108 @@ Each module has a single, well-defined responsibility:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/dock_bar.py`
-**Responsibility:** Icon layout, drag-drop coordination, zoom effect management  
+#### `dock_bar.py`
+**Responsibility:** Central widget — composes the layout, painting, zoom, and hit-testing mixins; owns the main `_rebuild()` / `_place_hit_widgets()` / `paintEvent()` pipeline.  
 **Classes:**
-- `DockBar(QWidget)`: Central widget containing all dock icons
+- `DockBar(QWidget)`: Central widget inheriting from `DockBarDragDrop`, `DockBarPinning`, `RunningAppsState`, `DockBarZoom`, `DockBarMouse`, `DockBarPaint`
 
 **Key Methods:**
 - `__init__(parent, config: DockConfig)`
-- `setup_layout()`: Create QHBoxLayout or QVBoxLayout based on position
-- `load_pinned_apps()`: Read from config, create AppIcon widgets
-- `add_app_icon(app: AppEntry, section: str)`: Create and insert icon
-- `remove_app_icon(desktop_path: str)`: Remove and delete icon widget
-- `reorder_icon(from_index: int, to_index: int)`: Animate and reorder
-- `handle_app_drop(event: QDropEvent)`: Accept drops from linxpad
-- `handle_icon_hover(x: int, y: int)`: Update zoom for all icons
-- `update_running_apps(apps: dict[str, list[tuple[int | str, str]]])`: Sync running section
-- `pin_app(desktop_path: str)`: Add to pinned section, save config
-- `unpin_app(desktop_path: str)`: Move to running section or remove
-
-**Custom Painting:**
-- `paintEvent()`: Draw rounded rect background with transparency
+- `_rebuild()`: Recreate icon layout from config and running-app state
+- `_place_hit_widgets()`: Position all icon widgets by computed layout coordinates
+- `paintEvent()`: Draw rounded-rect background with transparency, separator lines, ghost slot
 
 **Layout Management:**
-- Pinned section: fixed order, persistent
-- Running section: dynamic, ordered by launch time
-- Trash: always last (stretch spacer before it)
+- Pinned section: fixed order, persistent (managed by `DockBarPinning` mixin)
+- Running section: dynamic, managed by `RunningAppsState` mixin
+- Trash: always last, separated by a larger gap
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/app_icon.py`
+#### `dock_bar_layout.py`
+**Responsibility:** Pure layout geometry — slot width computation, panel sizing, ghost-slot injection for drag animations.  
+**Key Exports:**
+- `SeparatorIcon(QWidget)`: Thin visual separator widget
+- `compute_layout(slots, scales, base, spacing, pad, ghost_index, ...)`: Returns `(panel_w, centers, ghost_slot_pos, ghost_prev_slot_pos, real_slot_map)` for horizontal dock
+- `compute_layout_vertical(...)`: Same for vertical (left/right) dock
+- `panel_left(panel_w, widget_width)`: X offset of panel within full-width widget
+- `slot_width(icon, base_size)`: Width of one icon slot at scale 1.0
+
+**Dependencies:** PyQt6.QtCore, PyQt6.QtWidgets  
+**Used by:** dock_bar.py
+
+---
+
+#### `dock_bar_pinning.py`
+**Responsibility:** Pin/unpin logic, separator tokens, folder management, home-directory folder management, and reorder with animated slide transitions.  
+**Classes:**
+- `DockBarPinning`: Mixin for `DockBar`
+
+**Key Methods:**
+- `pin_app(desktop_path, index)`: Validate and add to `config.pinned_apps`; call `_rebuild()`
+- `unpin_app(desktop_path)`: Remove from `config.pinned_apps`; call `_rebuild()`
+- `add_separator(index)`: Insert `SEPARATOR_TOKEN` (`"::separator::"`) into pinned list
+- `add_folder(name, children)` / `remove_folder(name)` / `add_app_to_folder(...)`
+- `add_home_folder(folder_path)` / `remove_home_folder(folder_path)`
+- `reorder_pinned_app(desktop_path, new_index)`: Reorder with `QParallelAnimationGroup` animation
+
+**Dependencies:** PyQt6.QtCore (animations), desktop_entry  
+**Used by:** dock_bar.py (via mixin inheritance)
+
+---
+
+#### `dock_bar_state.py`
+**Responsibility:** Running-app reconciliation — tracks the `running_icons` list, `_last_running` cache, and `_suppress_bounce` flag.  
+**Classes:**
+- `RunningAppsState`: Mixin for `DockBar`
+
+**Types:**
+- `WindowEntry = tuple[int | str, str]` — `(window_id, title)`; window_id is int on X11, UUID string on Wayland
+- `RunningAppsMap = dict[str, list[WindowEntry]]`
+
+**Key Methods:**
+- `_init_running_apps_state()`: Initialize owned state; called from `DockBar.__init__()`
+- `update_running_apps(apps: RunningAppsMap)`: Reconcile pinned and unpinned running icons, trigger bounces for new launches
+- `is_app_running(desktop_path)` / `get_window_ids(desktop_path)` / `get_last_running_snapshot()`
+
+**Dependencies:** app_icon, desktop_entry  
+**Used by:** dock_bar.py (via mixin inheritance)
+
+---
+
+#### `dock_bar_drag_drop.py`
+**Responsibility:** Drag-and-drop event handlers and ghost-slot animation for icon reorder/pin/external drops.  
+**Classes:**
+- `DockBarDragDrop`: Mixin for `DockBar`
+
+**Key Methods:**
+- `dragEnterEvent`, `dragMoveEvent`, `dragLeaveEvent`, `dropEvent`: Handle MIME types `application/x-linxdock-reorder`, `application/x-linxdock-pin`, `application/x-linxpad-desktop-path`, and `text/uri-list`
+- `_start_ghost(pixmap, insertion_index, dragged_path)` / `_update_ghost(index)` / `_stop_ghost()`: macOS-style animated placeholder slot
+- `_get_drop_index(widget_x)`: Compute target pinned-app insertion index
+
+**Used by:** dock_bar.py (via mixin inheritance)
+
+---
+
+#### `dock_bar_zoom.py`
+**Responsibility:** Zoom-scale computation and animation tick.  
+**Used by:** dock_bar.py (via mixin inheritance)
+
+---
+
+#### `dock_bar_mouse.py`
+**Responsibility:** Mouse-move, enter, and leave events driving zoom and hover state.  
+**Used by:** dock_bar.py (via mixin inheritance)
+
+---
+
+#### `dock_bar_paint.py`
+**Responsibility:** Custom `paintEvent` helpers — background gradient, separator lines, running-dot indicators, ghost-slot rendering.  
+**Used by:** dock_bar.py (via mixin inheritance)
+
+---
+
+#### `app_icon.py`
 **Responsibility:** Individual app icon rendering, zoom, bounce, badge, running dot  
 **Classes:**
 - `AppIcon(QWidget)`: Single application icon with all visual states
@@ -273,35 +348,52 @@ Each module has a single, well-defined responsibility:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/folder_icon.py`
-**Responsibility:** Folder icon and popup grid management  
+#### `folder_icon.py`
+**Responsibility:** `FolderIcon` and `HomeDirFolderIcon` dock widgets — open/close popup, forward scan results to `HomeFolderPopup`.  
 **Classes:**
-- `FolderIcon(AppIcon)`: Special icon that opens popup
-- `FolderPopup(QWidget)`: Frameless popup window with app grid
+- `FolderIcon(AppIcon)`: Named-folder icon (backed by a list of .desktop files from config)
+- `HomeDirFolderIcon`: Filesystem-directory folder icon; launches `FolderScannerThread` for async scans
 
-**FolderIcon Methods:**
-- `__init__(name: str, children: list[str], config: DockConfig)`
-- `open_folder()`: Show FolderPopup positioned above/beside icon
-- `close_folder()`: Hide popup
-- `add_app_to_folder(desktop_path: str)`: Insert into folder
-- `remove_app_from_folder(desktop_path: str)`: Remove from folder
-
-**FolderPopup Methods:**
-- `__init__(parent, apps: list[AppEntry], config: DockConfig)`
-- `setup_grid()`: Create QGridLayout with AppIcon widgets (3-4 columns)
-- `position_near_icon(icon_rect: QRect)`: Smart positioning algorithm
-- `handle_click_outside()`: Close popup when focus lost
-
-**Folder Format in Config:**
-```toml
-[pinned.folders]
-"Development" = ["/usr/share/applications/code.desktop", ...]
-"Games" = ["/usr/share/applications/steam.desktop", ...]
-```
+**Key Methods:**
+- `open_folder()` / `close_folder()`: Show/hide `FolderPopup` or `HomeFolderPopup`
+- `_on_scan_complete(files)`: Slot connected to `FolderScannerThread.scan_complete`
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/trash_icon.py`
+#### `folder_popup.py`
+**Responsibility:** All popup widgets shown when a folder icon is opened.  
+**Key Classes:**
+- `FolderPopup(QWidget)`: Grid popup for named folders (app tiles)
+- `HomeFolderPopup(QWidget)`: Grid/list/fan popup for filesystem folders (file tiles)
+- `AppTile`: Single app tile used inside `FolderPopup`
+- `_ArcFanWidget`: Arc-fan layout for `HomeFolderPopup` fan view
+- `_FileTile` / `_FileRow`: File tiles for grid and list views
+- `_LabelPill` / `_IconWidget` / `_OpenFinderBtn`: Accessory widgets
+
+**Key Functions:**
+- `_animate_popup_show(widget)` / `_animate_popup_hide(widget, on_finished)`: Show/hide fade-in/out
+- `make_open_folder_pixmap(base_pixmap, size)`: Composite the "open folder" badge pixmap
+
+---
+
+#### `folder_scanner.py`
+**Responsibility:** Filesystem utilities for folder scanning and file operations.  
+**Key Functions:**
+- `_recent_files(folder_path, n)`: Return up to *n* regular (non-hidden) files, newest first
+- `_open_path(path)`: Open a file or directory via `xdg-open`
+- `drop_files_into_folder(urls, dest_folder, move)`: Copy or move dropped `QUrl` files into a directory, with automatic numeric-suffix conflict resolution
+
+---
+
+#### `folder_scanner_thread.py`
+**Responsibility:** Off-thread folder scanning to keep the GUI responsive.  
+**Classes:**
+- `FolderScannerThread(QThread)`: Runs `folder_scanner._recent_files` on a worker thread  
+  Signal: `scan_complete(list[Path])`
+
+---
+
+#### `trash_icon.py`
 **Responsibility:** System trash interaction, drag-accept for file/app deletion  
 **Classes:**
 - `TrashIcon(QWidget)`: Special icon always at dock end
@@ -312,7 +404,7 @@ Each module has a single, well-defined responsibility:
 - `handle_file_drop(urls: list[str])`: Move files to trash via GIO
 - `handle_app_drop(desktop_path: str)`: Unpin app
 - `get_trash_icon()`: Return full/empty icon based on trash state
-- `watch_trash()`: Monitor trash directory for changes
+- `watch_trash()`: Kick off `TrashScannerThread` to check trash state off-thread
 
 **Visual Feedback:**
 - Highlight on drag hover (glow effect)
@@ -325,8 +417,17 @@ Each module has a single, well-defined responsibility:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/context_menu.py`
+#### `trash_scanner_thread.py`
+**Responsibility:** Off-thread trash directory scan to keep the GUI responsive.  
+**Classes:**
+- `TrashScannerThread(QThread)`: Checks `~/.local/share/Trash/files` for items  
+  Signal: `scan_complete(bool)` — `True` when trash is empty, `False` otherwise
+
+---
+
+#### `context_menu.py`
 **Responsibility:** Right-click menu construction and action handling  
+> Desktop entry actions (quicklists) are described in [DESKTOP_ACTIONS.md](DESKTOP_ACTIONS.md).
 **Functions:**
 - `create_icon_context_menu(icon: AppIcon, parent: QWidget) -> QMenu`
 - `create_dock_context_menu(dock_bar: DockBar, parent: QWidget) -> QMenu`
@@ -356,8 +457,9 @@ Each module has a single, well-defined responsibility:
 
 ### Configuration & Data Modules
 
-#### `/home/user/Projects/linxdock/src/linxdock/config.py`
+#### `config.py`
 **Responsibility:** TOML configuration loading, saving, validation, defaults  
+> See [PREFERENCES_SPEC.md](PREFERENCES_SPEC.md) for the complete reference of every config key and its validation rules.
 **Classes:**
 - `AppearanceConfig`: Dataclass for appearance settings
 - `DockConfig`: Main configuration dataclass
@@ -366,16 +468,15 @@ Each module has a single, well-defined responsibility:
 - `get_config_path() -> Path`: Return ~/.config/linxdock/config.toml
 - `get_default_config() -> DockConfig`: Return defaults
 - `load_config(path: Path | None = None) -> DockConfig`: Load and validate
-- `save_config(config: DockConfig, path: Path | None = None)`: Write TOML
-- `validate_config(config: DockConfig) -> tuple[bool, list[str]]`: Check constraints
-- `merge_configs(base: DockConfig, override: DockConfig) -> DockConfig`: Merge two configs
+- `save_config(config: DockConfig, path: Path | None = None)`: Write TOML atomically via temp file + os.replace()
+- `validate_config(config: DockConfig) -> DockConfig`: Clamp/reset invalid values in-place, log warnings, return config
 
 **Validation Rules:**
 - `icon_size`: 32 ≤ size ≤ 128
 - `transparency`: 0.0 ≤ value ≤ 1.0
 - `zoom_factor`: 1.25 ≤ factor ≤ 1.75
 - `zoom_range`: 1 ≤ range ≤ 5
-- `position`: must be "bottom", "left", or "right"
+- `position`: must be "bottom", "left", "right", or "top"
 - `auto_hide_delay_ms`: 0 ≤ delay ≤ 5000
 - `border_radius`: 5 ≤ radius ≤ 50
 - `icon_spacing`: 0 ≤ spacing ≤ 20
@@ -383,7 +484,7 @@ Each module has a single, well-defined responsibility:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/desktop_entry.py`
+#### `desktop_entry.py`
 **Responsibility:** .desktop file parsing using XDG standards  
 **Classes:**
 - `AppEntry`: Dataclass representing a desktop application
@@ -421,7 +522,7 @@ class AppEntry:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/icon_theme.py`
+#### `icon_theme.py`
 **Responsibility:** Icon resolution from theme with fallbacks  
 **Functions:**
 - `get_icon(icon_name: str, size: int, theme: str | None = None) -> QIcon`
@@ -440,17 +541,18 @@ class AppEntry:
 
 ### Integration Modules
 
-#### `dbus_adapter.py (QtDBus)`
-**Responsibility:** D-Bus service registration and method handlers  
+#### `dbus_adapter.py`
+**Responsibility:** D-Bus service registration and method handlers using QtDBus  
+> See [DBUS_API.md](DBUS_API.md) for the complete method/signal reference and command-line testing examples.
 **Classes:**
-- `DockDBusAdapter(QDBusAbstractAdaptor)`: D-Bus interface implementation (registered on the session bus; hosted by an internal `_DBusHost` QObject)
+- `DockDBusAdapter(QDBusAbstractAdaptor)`: D-Bus interface implementation registered on the session bus; hosted by an internal `_DBusHost` QObject
 
 **Methods (exposed via D-Bus):**
 - `PinApp(desktop_path: str) -> str`  ("ok" / "error: <reason>")
 - `UnpinApp(desktop_path: str) -> str`  ("ok" / "error: <reason>")
 - `GetPinnedApps() -> list[str]`
-- `SetBadge(desktop_path: str, count: int) -> str`  (validated 0-999)
-- `SetProgress(desktop_path: str, progress: float) -> str`  (validated 0.0-1.0 or -1)
+- `SetBadge(desktop_path: str, count: int) -> str`  (validated 0–999)
+- `SetProgress(desktop_path: str, progress: float) -> str`  (validated 0.0–1.0 or -1)
 - `BounceApp(desktop_path: str) -> str`
 - `UpdateRunningApps(apps: dict[str, list[int]])`
 - `Quit()`
@@ -460,9 +562,39 @@ class AppEntry:
 - `AppUnpinned(desktop_path: str)`
 - `DockReady()`
 
+**Note:** Migrated from `dbus-python` to `QtDBus` (`QDBusAbstractAdaptor`); no longer depends on the `dbus` Python package.
+
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/task_manager.py`
+#### `kwin_backend.py`
+**Responsibility:** Running-window tracking on KDE Plasma 6 Wayland via KWin scripting and QtDBus  
+**Classes:**
+- `KWinBackend(QObject)`: Loads KWin JS monitor/control scripts, owns D-Bus service name, emits `windows_changed(dict)`
+
+**Key Design Points:**
+- Each dock instance generates a UUID (`instance_id`) on startup, stored to disk and embedded in every KWin script it loads (UUID-based ownership). `_unload_script()` will not unload a script whose embedded UUID belongs to a different instance, preventing stale-script conflicts when two dock processes coexist briefly.
+- Monitor script is a persistent KWin JS file; one-shot control scripts (activate/minimize/close) are cleaned up via an `OneShotDone` D-Bus callback with a 3-second safety-net fallback.
+- `plugin_name(base)` scopes every script name under the instance UUID so KWin's script registry never confuses them.
+
+**Key Methods:**
+- `start()` / `stop()`: Load/unload KWin scripts and register/unregister D-Bus objects
+- `activate(window_id)` / `minimize(window_id)` / `close(window_id)`: One-shot window control
+- `get_active_window()`: Return internalId of the active window
+
+---
+
+#### `layer_shell.py`
+**Responsibility:** `wlr-layer-shell` Wayland protocol binding for dock anchoring and exclusive-zone reservation  
+**Key Functions:**
+- `layer_shell_active() -> bool`: Whether the protocol is available
+- `apply_layer_shell(qwindow, position, exclusive_zone, size) -> bool`: Apply layer-shell anchoring
+- `apply_overlay(qwindow) -> bool`: Apply overlay layer (no exclusive zone)
+- `detect_layer_shell_version(lib)` / `get_layer_shell_version()`: Probe the loaded library version
+- `_find_layer_shell_symbol(lib, names, description)`: Internal helper that iterates a list of candidate symbol names (including mangled C++ variants) until one resolves, logging a structured fallback report when none match. Consolidates all symbol-resolution logic that was previously scattered across multiple call sites.
+
+---
+
+#### `task_manager.py`
 **Responsibility:** Running window detection (X11/Wayland), window state monitoring  
 **Classes:**
 - `TaskManager(QThread)`: Background thread polling window manager
@@ -489,7 +621,7 @@ class WindowInfo:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/animations.py`
+#### `animations.py`
 **Responsibility:** Reusable animation helpers using QPropertyAnimation  
 **Functions:**
 - `create_bounce_animation(widget: QWidget, height: int = 20) -> QSequentialAnimationGroup`
@@ -499,7 +631,7 @@ class WindowInfo:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/window_preview.py`
+#### `window_preview.py`
 **Responsibility:** X11 window thumbnail capture for hover previews  
 **Classes:**
 - `WindowPreview(QWidget)`: Tooltip-style preview window
@@ -511,7 +643,7 @@ class WindowInfo:
 
 ---
 
-#### `/home/user/Projects/linxdock/src/linxdock/preferences.py`
+#### `preferences.py`
 **Responsibility:** Preferences dialog UI, live config updates  
 **Classes:**
 - `PreferencesDialog(QDialog)`: Modal settings dialog
@@ -569,6 +701,16 @@ Qt drag-and-drop with the custom `application/x-linxdock-pin` and
 - **Runs:** Qt's internal file monitoring thread
 - **Responsibilities:** Watch config file for changes
 - **Debouncing:** QTimer (500ms) to avoid multiple rapid reloads
+
+### FolderScannerThread (QThread)
+- **Runs:** One-shot worker per scan request
+- **Responsibilities:** Call `folder_scanner._recent_files()` for a home-directory folder icon
+- **Communication:** Emits `scan_complete(list[Path])` to main thread
+
+### TrashScannerThread (QThread)
+- **Runs:** One-shot worker per trash-state check
+- **Responsibilities:** Check whether `~/.local/share/Trash/files` is empty
+- **Communication:** Emits `scan_complete(bool)` to `TrashIcon._on_scan_complete()`
 
 ## State Management
 

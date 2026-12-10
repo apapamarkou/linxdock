@@ -33,6 +33,15 @@ python -m src.linxdock.main
 Repository: <https://github.com/apapamarkou/linxdock>
 Issue tracker: <https://github.com/apapamarkou/linxdock/issues>
 
+## Documentation
+
+- [Architecture overview](doc/ARCHITECTURE.md) — module map, component hierarchy, threading model
+- [Preferences reference](doc/PREFERENCES_SPEC.md) — all configuration keys, defaults, and validation rules
+- [D-Bus API](doc/DBUS_API.md) — programmatic control via D-Bus (badges, pinning, progress)
+- [Desktop Actions](doc/DESKTOP_ACTIONS.md) — right-click quicklist support
+- [Dependencies](doc/DEPENDENCIES.md) — runtime and development dependencies
+- [Changelog](CHANGELOG.md) — release history
+
 ## Troubleshooting
 
 If `make run` shows no panel, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for solutions.
@@ -45,9 +54,8 @@ Common issues:
 ## Requirements
 
 - Python 3.11+
-- PyQt6
+- PyQt6 (includes QtDBus for D-Bus IPC)
 - X11 or Wayland display server
-- Optional: dbus-python, PyGObject for D-Bus integration
 
 ## Configuration
 
@@ -89,7 +97,7 @@ padding = 8
 icon_spacing = 6
 ```
 
-> **Note:** Colors must use `#rrggbb` hex format. `rgba(...)` and other formats are not accepted and will fall back to the default value.
+> **Note:** Colors support `#rrggbb` hex format, `#rrggbbaa` (alpha stripped), `rgb(r,g,b)`, and `rgba(r,g,b,a)` (converted to `#rrggbb`). Anything else falls back to the default value.
 
 ### Environment variables
 
@@ -97,4 +105,4 @@ icon_spacing = 6
 |----------|-------|--------|
 | `LINXDOCK_KB` | `none` | Disables keyboard focus for the dock (prevents the dock from stealing focus from raised windows). Omit this variable to allow on-demand keyboard interactivity. |
 
-See [doc/PREFERENCES_SPEC.md](doc/PREFERENCES_SPEC.md) for the full list of options.
+See [doc/PREFERENCES_SPEC.md](doc/PREFERENCES_SPEC.md) for the full list of options and validation rules.

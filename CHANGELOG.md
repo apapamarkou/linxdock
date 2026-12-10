@@ -1,80 +1,91 @@
 # Changelog
 
-All notable changes to linxdock are documented here.
+> See also: [README](README.md) · [Architecture](doc/ARCHITECTURE.md) · [Preferences reference](doc/PREFERENCES_SPEC.md)
+
+All notable changes to linxdock are documented here.  
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased] — Bug-fixes 16-issues
+## [0.2.0] — Unreleased
 
-### Performance
+### Fixed
 
-**D-Bus idle CPU reduced from ~1% to <0.1% (task 2.2)**
+- **Shutdown crash** — removed invalid `kwin_backend.wait()` call; added
+  `cleanup_done` idempotency flag so cleanup never runs twice.
+- **README configuration examples** — corrected key names (`zoom_scale` →
+  `zoom_factor`, `auto_hide_enabled` → `auto_hide`), documented RGBA color
+  format, fixed `LINXDOCK_KB` documentation, and noted legacy key migration.
+- **Configuration validation** — `pinned_apps`, `pinned_folders`, and
+  `home_folder_views` now reject entries with wrong types instead of crashing;
+  `zoom_range` validation no longer hardcodes the value to 3; `TypeError` added
+  to config-reload exception handling.
+- **Exec field-code handling** — launch now goes through `Gio.DesktopAppInfo`,
+  which correctly expands `%f`, `%u`, `%F`, `%U`, `%%`, respects `Terminal=true`,
+  and honours the `Path=` working-directory field.
+- **Layer-shell symbol lookup** — duplicate lookup code consolidated into a
+  helper; version detection added; multiple symbol name variants tried so the
+  correct symbol is found across different compositor versions.
+- **Version detection** — `importlib.metadata.version()` is now wrapped in
+  `try/except`; falls back to `"0.1.0-dev"` and logs a warning when package
+  metadata is absent (e.g. editable installs without build).
+- **Naming inconsistencies** — D-Bus service name standardised to
+  `io.github.linxdock` throughout; README repository URL corrected;
+  `update_running_apps` type hints fixed.
 
-The original `dbus_service.py` used `dbus-python` and kept GLib's main loop
-spinning with a 10 ms `QTimer` so Python could process D-Bus messages:
+### Changed
 
-```python
-# OLD — caused ~1% idle CPU
-glib_timer = QTimer()
-glib_timer.setInterval(10)
-glib_timer.timeout.connect(lambda: GLib.main_context_default().iteration(False))
-glib_timer.start()
-```
+- **Atomic configuration saves** — `save_config()` writes to a `.tmp` file then
+  calls `os.replace()`, preventing config corruption on a mid-write crash;
+  reloads are debounced; a `_saving_config` flag suppresses spurious
+  file-watcher triggers.
+- **Reduced idle CPU usage** — D-Bus service migrated from `dbus-python` /
+  GLib polling (10 ms `QTimer`) to `PyQt6.QtDBus.QDBusAbstractAdaptor`; the
+  process now wakes only on actual D-Bus messages, cutting idle CPU from ~1 %
+  to < 0.1 %.
+- **KWin script identification** — each dock instance is assigned a UUID stored
+  in `~/.local/state/linxdock/instance.id`; only the script matching that UUID
+  is unloaded on exit, preventing interference with other dock instances.
+- **D-Bus input validation** — path arguments are validated; badge count is
+  clamped to 0–999; progress is validated to 0.0–1.0 or −1; invalid calls
+  return structured error responses and are logged.
+- **Large module refactoring** — `dock_bar.py` split into
+  `dock_bar_layout.py`, `dock_bar_pinning.py`, and `dock_bar_state.py`;
+  `folder_icon.py` split into `folder_popup.py` and `folder_scanner.py`;
+  `_persist()` helper added to consolidate state-persistence calls.
+- **Async file operations** — `FolderScannerThread` and `TrashScannerThread`
+  converted to `QThread` subclasses so folder and trash scans run off the main
+  thread and no longer block the UI.
 
-The replacement (`dbus_adapter.py`) uses `PyQt6.QtDBus.QDBusAbstractAdaptor`,
-which integrates D-Bus dispatch directly into the Qt event loop.  No polling
-timer is needed; the process wakes only when a D-Bus message actually arrives.
+### Added
 
-**How to verify the improvement:**
+- **Legacy config key migration** — `zoom_scale` and `auto_hide_enabled` are
+  silently migrated to `zoom_factor` and `auto_hide` on load.
+- **Expanded test coverage** — new test files for `kwin_backend`, `layer_shell`,
+  `dbus_service`, `trash_icon`, and `folder_icon`; CI configuration updated to
+  run them.
+- **CHANGELOG** — this file.
 
-```bash
-# 1. Start linxdock and let it sit idle for ~30 seconds
-python -m linxdock &
-DOCK_PID=$!
+### Removed
 
-# 2. Sample CPU over 10 seconds
-top -b -n 10 -d 1 -p $DOCK_PID | awk '/linxdock|python/ {sum+=$9; n++} END {print "avg CPU:", sum/n "%"}'
-
-# 3. Expected result
-#    Old (dbus-python + 10ms GLib timer): ~1.0% CPU
-#    New (QtDBus adaptor, event-driven):  <0.1% CPU
-
-# Alternative: use pidstat for per-process sampling
-pidstat -p $DOCK_PID 1 10
-```
-
-Expected idle-CPU profile after migration:
-
-| Scenario          | Old (GLib poll) | New (QtDBus) |
-|-------------------|-----------------|--------------|
-| Idle, no activity | ~1.0 %          | <0.1 %       |
-| Active (hover/click) | ~2–5 %       | ~2–5 %       |
-
-Active-use CPU is unchanged — the saving is entirely in the idle baseline.
-
-### Stability
-
-- **Fixed shutdown crash** (task 1.1): removed invalid `kwin_backend.wait()`
-  call; added `cleanup_done` guard to prevent double-cleanup.
-
-### Configuration
-
-- **Hardened config validation** (task 1.2): `pinned_apps`, `pinned_folders`,
-  and `home_folder_views` now survive entries with wrong types; `zoom_range` is
-  properly clamped instead of being hardcoded to 3.
-- **Atomic config saves** (task 1.4): `save_config()` writes to a `.tmp` file
-  then uses `os.replace()`, so a crash mid-write can never corrupt the config.
-- **Legacy key migration** (task 2.1): `zoom_scale` → `zoom_factor` and
-  `auto_hide_enabled` → `auto_hide` are silently migrated on load.
-- **RGBA color support** (task 2.1): `rgba(r,g,b,a)` and `rgb(r,g,b)` are now
-  accepted and converted to `#rrggbb` internally.
-
-### Launch correctness
-
-- **Desktop Entry field codes** (task 1.3): launch now goes through
-  `Gio.DesktopAppInfo`, which correctly handles `%f`, `%u`, `%F`, `%U`, `%%`,
-  `Terminal=true`, and `Path=`.
+- **Dead code** — `apply_dialog_layer`, `set_keyboard_interactivity`,
+  `_run_script_by_id`, and an unreachable Wayland fallback branch removed.
+- **PyGObject / dbus-python dependencies** — no longer required after the
+  QtDBus migration.
 
 ---
 
-*Older history not yet recorded — project pre-dates this changelog.*
+### Documentation updates (0.2.0)
+
+- [`SPEC.md`](doc/SPEC.md) — historical disclaimer added; file is now descriptive, not
+  prescriptive.
+- [`PREFERENCES_SPEC.md`](doc/PREFERENCES_SPEC.md) — regenerated to match current config keys and
+  defaults.
+- [`DEPENDENCIES.md`](doc/DEPENDENCIES.md) — updated to reflect removed PyGObject/dbus-python and
+  added QtDBus dependency.
+- [`ARCHITECTURE.md`](doc/ARCHITECTURE.md) — updated module list and descriptions to match the
+  post-refactor file layout.
+
+---
+
+*History prior to 0.2.0 not recorded — project pre-dates this changelog.*
