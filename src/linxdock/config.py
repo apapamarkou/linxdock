@@ -226,35 +226,6 @@ def _parse_color(value: str) -> str:
     return "#1e1e2e"
 
 
-def _migrate_legacy_keys(data: dict) -> dict:
-    """Migrate deprecated config keys to current names.
-
-    Returns a new dict with migrated keys and logs warnings.
-    """
-    migrations = {
-        "zoom_scale": "zoom_factor",
-        "auto_hide_enabled": "auto_hide",
-    }
-
-    migrated = data.copy()
-    for old_key, new_key in migrations.items():
-        if old_key in migrated:
-            if new_key not in migrated:
-                migrated[new_key] = migrated[old_key]
-                logger.warning(
-                    f"Config key '{old_key}' is deprecated, use '{new_key}' instead"
-                )
-            del migrated[old_key]
-
-    # Remove unsupported keys
-    unsupported = ["indicator_color"]
-    for key in unsupported:
-        if key in migrated:
-            logger.warning(f"Config key '{key}' is not supported and will be ignored")
-            del migrated[key]
-
-    return migrated
-
 
 def validate_config(config: DockConfig) -> DockConfig:
     """Validate and clamp a DockConfig per the spec's validation table.
@@ -339,8 +310,12 @@ def load_config(path: Path | None = None) -> DockConfig:
         with open(config_path, "rb") as f:
             data = tomllib.load(f)
 
-        # Migrate deprecated keys
-        data = _migrate_legacy_keys(data)
+        # Drop unknown top-level keys with a warning
+        known_keys = {f.name for f in DockConfig.__dataclass_fields__.values()}
+        for key in list(data.keys()):
+            if key not in known_keys:
+                logger.warning(f"Config: unknown key '{key}', ignoring")
+                del data[key]
 
         # Convert nested appearance dict
         if "appearance" in data and isinstance(data["appearance"], dict):

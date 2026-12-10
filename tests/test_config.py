@@ -215,27 +215,6 @@ def test_validate_zoom_range():
     assert validated.zoom_range == 5  # Max boundary
 
 
-def test_migrate_zoom_scale():
-    """Test that zoom_scale is migrated to zoom_factor."""
-    from linxdock.config import _migrate_legacy_keys
-
-    data = {"zoom_scale": 1.8}
-    migrated = _migrate_legacy_keys(data)
-    assert "zoom_factor" in migrated
-    assert migrated["zoom_factor"] == 1.8
-    assert "zoom_scale" not in migrated
-
-
-def test_migrate_auto_hide_enabled():
-    """Test that auto_hide_enabled is migrated to auto_hide."""
-    from linxdock.config import _migrate_legacy_keys
-
-    data = {"auto_hide_enabled": True}
-    migrated = _migrate_legacy_keys(data)
-    assert "auto_hide" in migrated
-    assert migrated["auto_hide"] is True
-    assert "auto_hide_enabled" not in migrated
-
 
 def test_parse_rgba_color():
     """Test that _parse_color() handles all supported color formats."""
@@ -327,23 +306,6 @@ def test_readme_example_config(tmp_path):
     assert config.appearance.icon_spacing == 6
 
 
-def test_readme_example_config_legacy_keys(tmp_path):
-    """Old README keys (zoom_scale, auto_hide_enabled) are migrated and load without error."""
-    import tomli_w
-
-    legacy_config = {
-        "zoom_scale": 1.5,  # migrated → zoom_factor
-        "auto_hide_enabled": False,  # migrated → auto_hide
-    }
-
-    config_path = tmp_path / "legacy_readme.toml"
-    with open(config_path, "wb") as f:
-        tomli_w.dump(legacy_config, f)
-
-    config = load_config(config_path)
-    assert config.zoom_factor == 1.5
-    assert config.auto_hide is False
-
 
 def test_readme_example_config_rgba_color_rejected(tmp_path):
     """rgba() background_color (old README format) falls back to default #rrggbb."""
@@ -362,3 +324,30 @@ def test_readme_example_config_rgba_color_rejected(tmp_path):
     config = load_config(config_path)
     # rgba() is converted to #rrggbb by _parse_color, not rejected outright
     assert config.appearance.background_color == "#1e1e2e"
+
+def test_unknown_keys_ignored_with_warning(tmp_path, caplog):
+    """Unknown top-level keys in the config file are silently ignored and a warning is logged."""
+    import logging
+
+    import tomli_w
+
+    config_dict = {
+        "icon_size": 56,
+        "unknown_key_one": "some_value",
+        "another_unknown": 42,
+    }
+
+    config_path = tmp_path / "unknown_keys.toml"
+    with open(config_path, "wb") as f:
+        tomli_w.dump(config_dict, f)
+
+    with caplog.at_level(logging.WARNING, logger="linxdock.config"):
+        config = load_config(config_path)
+
+    # Known keys are loaded normally
+    assert config.icon_size == 56
+
+    # Unknown keys produce warnings
+    warned_keys = [r.message for r in caplog.records]
+    assert any("unknown_key_one" in msg for msg in warned_keys)
+    assert any("another_unknown" in msg for msg in warned_keys)

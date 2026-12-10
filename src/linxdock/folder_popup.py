@@ -1277,8 +1277,7 @@ class HomeFolderPopup(QWidget):
         self._parent_icon = parent_icon
         self._files = files  # already sorted newest→oldest, oldest last
         self._config = config
-        # Accept legacy "accordion" token from saved configs
-        self._view_type = "fan_stack" if view_type == "accordion" else view_type
+        self._view_type = view_type
         self.setObjectName("HomeFolderPopup")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet(_POPUP_STYLE)

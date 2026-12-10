@@ -40,6 +40,9 @@ def _safe_close(widget):
         pass
 
 
+_LIVE_SCANNERS: set = set()
+
+
 class FolderIcon(QWidget):
     """Folder icon that opens popup grid of apps."""
 
@@ -309,6 +312,8 @@ class HomeDirFolderIcon(QWidget):
             self._scanner_thread.wait(500)
         thread = FolderScannerThread(self.folder_path)
         thread.scan_complete.connect(self._on_scan_complete)
+        _LIVE_SCANNERS.add(thread)
+        thread.finished.connect(lambda t=thread: _LIVE_SCANNERS.discard(t))
         thread.finished.connect(thread.deleteLater)
         self._scanner_thread = thread
         thread.start()

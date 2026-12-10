@@ -345,12 +345,6 @@ class TestHomeDirFolderIcon:
         icon._refresh_timer.stop()
         icon.close()
 
-    def test_accordion_maps_to_fan_stack(self, qapp_session, config, fake_scanner):
-        icon = HomeDirFolderIcon("/tmp", config, view_type="accordion")
-        assert icon.view_type == "fan_stack"
-        icon._refresh_timer.stop()
-        icon.close()
-
     def test_on_scan_complete_updates_files(self, qapp_session, config, fake_scanner):
         icon = HomeDirFolderIcon("/tmp", config)
         files = [Path("/tmp/a.txt"), Path("/tmp/b.txt")]
