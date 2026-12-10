@@ -166,14 +166,17 @@ class TrashIcon(QWidget):
         self.update_icon()
 
     def dragEnterEvent(self, event):
-        """Accept file drops and app reorder drops."""
+        """Accept local file drops and app reorder drops."""
         mime = event.mimeData()
-        if mime.hasUrls() or mime.hasFormat("application/x-linxdock-reorder"):
+        has_local_files = mime.hasUrls() and any(
+            url.isLocalFile() for url in mime.urls()
+        )
+        if has_local_files or mime.hasFormat("application/x-linxdock-reorder"):
             event.acceptProposedAction()
-            # Only show the hover ring for file drops; reorder drag hover is
-            # managed by the DockBar so it only activates when the cursor is
+            # Only show the hover ring for local file drops; reorder drag hover
+            # is managed by the DockBar so it only activates when the cursor is
             # actually over the TrashIcon geometry (Req 3.3).
-            if mime.hasUrls():
+            if has_local_files:
                 self.drag_hover = True
                 self.update()
         else:
@@ -194,9 +197,12 @@ class TrashIcon(QWidget):
         mime = event.mimeData()
 
         if mime.hasUrls():
-            # Move files to trash
-            paths = [url.toLocalFile() for url in mime.urls()]
-            self.move_files_to_trash(paths)
+            # Filter to local files only (Req 9 — ignore non-local URIs)
+            paths = [
+                Path(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()
+            ]
+            if paths:
+                self.move_files_to_trash(paths)
             event.acceptProposedAction()
 
         elif mime.hasFormat("application/x-linxdock-reorder"):
@@ -213,38 +219,52 @@ class TrashIcon(QWidget):
         self.drag_hover = False
         self.update()
 
-    def move_files_to_trash(self, paths: list[str]):
-        """Move files to trash using GIO.
+    def move_files_to_trash(self, paths: list[Path | str]):
+        """Move *paths* to trash, showing a confirmation dialog when configured.
 
-        Args:
-            paths: List of file paths to trash
+        Implements Req 9.1–9.4:
+        - If ``config.confirm_trash_drop`` is True, show a Move_Confirmation
+          dialog naming the items (Req 9.1).
+        - On confirm, move items to trash (Req 9.2).
+        - On cancel, leave items unchanged (Req 9.3).
+        - If ``config.confirm_trash_drop`` is False, move without asking (Req 9.4).
+
+        Only local file/directory paths are accepted; non-local URIs should be
+        filtered before calling this method.
         """
-        trashed = []
-        for path in paths:
-            try:
-                # Use gio trash command (most reliable)
-                result = subprocess.run(
-                    ["gio", "trash", path],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
+        from .file_ops import confirm_move, move_to_trash
 
-                if result.returncode == 0:
-                    logger.info(f"Moved to trash: {path}")
-                    trashed.append(path)
-                else:
-                    logger.error(f"Failed to trash {path}: {result.stderr}")
+        path_objs = [Path(p) for p in paths]
 
-            except subprocess.TimeoutExpired:
-                logger.error(f"Timeout trashing {path}")
-            except FileNotFoundError:
-                logger.error("'gio' command not found")
-                break
+        if self.config.confirm_trash_drop:
+            if not confirm_move(self.window(), path_objs, "Trash"):
+                logger.debug("move_files_to_trash: user cancelled")
+                return
+
+        results = move_to_trash(path_objs)
+
+        trashed = [r.path for r in results if r.ok]
+        failures = [r for r in results if not r.ok]
 
         if trashed:
-            self.files_trashed.emit(trashed)
+            self.files_trashed.emit([str(p) for p in trashed])
+
+        if failures:
+            self._report_trash_failures(failures)
+
+    def _report_trash_failures(self, failures):
+        """Show a summary dialog for items that could not be trashed."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        lines = "\n".join(f"  • {r.path.name}: {r.error}" for r in failures)
+        msg = QMessageBox(self.window())
+        msg.setWindowTitle("Move to Trash Failed")
+        msg.setText(f"{len(failures)} item(s) could not be moved to Trash.")
+        msg.setDetailedText(lines)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        msg.exec()
+        logger.warning("move_files_to_trash: %d failure(s): %s", len(failures), lines)
 
     def unpin_app(self, desktop_path: str):
         """Unpin app from dock.

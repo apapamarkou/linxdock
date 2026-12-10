@@ -92,6 +92,14 @@ class DockBarDragDrop:
             if self.trash_icon and self._icon_at(pos.x(), pos.y()) is self.trash_icon:
                 self.trash_icon.drag_hover = True
                 self.trash_icon.update()
+            else:
+                # Update hover state on folder icons for uri-list drags
+                from .folder_icon import FolderIcon, HomeDirFolderIcon
+
+                child = self.childAt(pos)
+                if isinstance(child, (FolderIcon, HomeDirFolderIcon)):
+                    child.drag_hover = True
+                    self.update()
         else:
             event.ignore()
 
@@ -105,11 +113,33 @@ class DockBarDragDrop:
             if event.mimeData().hasUrls():
                 event.acceptProposedAction()
                 pos = event.position().toPoint()
+                from .folder_icon import FolderIcon, HomeDirFolderIcon
+
+                child = self.childAt(pos)
+                # Update trash hover
                 if self.trash_icon:
                     over_trash = self._icon_at(pos.x(), pos.y()) is self.trash_icon
                     if over_trash != self.trash_icon.drag_hover:
                         self.trash_icon.drag_hover = over_trash
                         self.trash_icon.update()
+                # Update folder icon hover
+                if isinstance(child, (FolderIcon, HomeDirFolderIcon)):
+                    if not child.drag_hover:
+                        child.drag_hover = True
+                        self.update()
+                else:
+                    # Clear any folder hover when cursor moves off
+                    for icon_list in (
+                        getattr(self, "pinned_icons", []),
+                        getattr(self, "home_folder_icons", []),
+                    ):
+                        for ic in icon_list:
+                            if (
+                                isinstance(ic, (FolderIcon, HomeDirFolderIcon))
+                                and ic.drag_hover
+                            ):
+                                ic.drag_hover = False
+                                self.update()
             else:
                 event.ignore()
             return
@@ -155,6 +185,17 @@ class DockBarDragDrop:
         if self.trash_icon and self.trash_icon.drag_hover:
             self.trash_icon.drag_hover = False
             self.trash_icon.update()
+        # Clear folder icon hover states on leave
+        from .folder_icon import FolderIcon, HomeDirFolderIcon
+
+        for icon_list in (
+            getattr(self, "pinned_icons", []),
+            getattr(self, "home_folder_icons", []),
+        ):
+            for ic in icon_list:
+                if isinstance(ic, (FolderIcon, HomeDirFolderIcon)) and ic.drag_hover:
+                    ic.drag_hover = False
+                    self.update()
         self.update()
         super().dragLeaveEvent(event)
 
@@ -194,6 +235,8 @@ class DockBarDragDrop:
                     self.trash_icon.move_files_to_trash(paths)
                 event.acceptProposedAction()
             else:
+                # Route to the child widget under the cursor (AppIcon, FolderIcon…).
+                # AppIcon.dropEvent handles external uri-list file drops (Req 6.4).
                 child = self.childAt(pos)
                 if child is not None and hasattr(child, "dropEvent"):
                     child.dropEvent(event)

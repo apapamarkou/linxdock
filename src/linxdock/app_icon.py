@@ -113,6 +113,7 @@ class AppIcon(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
         self.setFixedSize(self.base_size, self.base_size)
         logger.debug(f"AppIcon created for {self.app_entry.name}")
 
@@ -506,6 +507,49 @@ class AppIcon(QWidget):
         # Cancel preview timer and hide preview
         self.preview_timer.stop()
         self.hide_preview()
+
+    # ------------------------------------------------------------------ #
+    #  External file drop (Req 6.1 – 6.4)
+    # ------------------------------------------------------------------ #
+
+    def dragEnterEvent(self, event):
+        """Accept external text/uri-list drops carrying local files."""
+        mime = event.mimeData()
+        # Only accept external drops — ignore internal linxdock DnD formats so
+        # the DockBar reorder/pin handlers remain in control for those.
+        if (
+            mime.hasUrls()
+            and not mime.hasFormat("application/x-linxdock-reorder")
+            and not mime.hasFormat("application/x-linxdock-pin")
+            and not mime.hasFormat("application/x-linxdock-folder")
+            and not mime.hasFormat("application/x-linxpad-desktop-path")
+        ):
+            local_paths = [
+                url.toLocalFile() for url in mime.urls() if url.isLocalFile()
+            ]
+            if local_paths:
+                event.acceptProposedAction()
+                return
+        event.ignore()
+
+    def dragLeaveEvent(self, event):  # noqa: N802
+        """Pass through — no visual state to clear on AppIcon."""
+        event.accept()
+
+    def dropEvent(self, event):  # noqa: N802
+        """Launch the app with the dropped local file paths (Req 6.1–6.3)."""
+        mime = event.mimeData()
+        if not mime.hasUrls():
+            event.ignore()
+            return
+        # Filter to local files only (Req 6.3)
+        local_paths = [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+        if not local_paths:
+            event.ignore()
+            return
+        logger.info(f"External file drop on {self.app_entry.name}: {local_paths}")
+        self.launch_app(files=local_paths)
+        event.acceptProposedAction()
 
     def paintEvent(self, event):
         """No-op: DockBar paints us directly."""

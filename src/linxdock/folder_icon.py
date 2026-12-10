@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QMenu, QWidget
 
 from .config import DockConfig
 from .desktop_entry import parse_desktop_file
+from . import file_ops as file_ops  # noqa: PLC0414 – re-exported for testing
 from .folder_popup import (
     FolderPopup,
     HomeFolderPopup,
@@ -17,7 +18,7 @@ from .folder_popup import (
     _animate_popup_show,
     make_open_folder_pixmap,
 )
-from .folder_scanner import _open_path, drop_files_into_folder
+from .folder_scanner import _open_path
 from .folder_scanner_thread import FolderScannerThread
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,26 @@ class FolderIcon(QWidget):
             or mime.hasFormat("application/x-linxpad-desktop-path")
         )
 
+    def move_files_into_folder(self, paths: list[Path]):
+        """Move *paths* into this folder, with optional confirmation (Req 10.1–10.6).
+
+        - Skips non-existent paths.
+        - If ``config.confirm_folder_drop`` is True, shows a Move_Confirmation.
+        - On confirm (or if confirmation is off), calls ``file_ops.move_into``.
+        - Collects failures/conflicts and shows a summary dialog.
+        """
+
+        # Resolve the filesystem path for this named folder (not applicable for
+        # HomeDirFolderIcon, which has its own override).
+        # For app-folder (FolderIcon), no filesystem path exists — ignore
+        # file drops silently (this method is only called by HomeDirFolderIcon).
+        # This base implementation is a no-op guard; HomeDirFolderIcon overrides.
+        logger.debug(
+            "FolderIcon.move_files_into_folder called on app folder '%s'; "
+            "file moves are only supported for home-directory folders",
+            self.name,
+        )
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_start_pos = event.pos()
@@ -140,7 +161,7 @@ class FolderIcon(QWidget):
         if event.mimeData().hasFormat("application/x-linxdock-folder"):
             event.ignore()
             return
-        if self._accept_drop_mime(event.mimeData()):
+        if self._accept_drop_mime(event.mimeData()) or event.mimeData().hasUrls():
             event.acceptProposedAction()
             self.drag_hover = True
             if self.parent():
@@ -152,7 +173,7 @@ class FolderIcon(QWidget):
         if event.mimeData().hasFormat("application/x-linxdock-folder"):
             event.ignore()
             return
-        if self._accept_drop_mime(event.mimeData()):
+        if self._accept_drop_mime(event.mimeData()) or event.mimeData().hasUrls():
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -189,6 +210,15 @@ class FolderIcon(QWidget):
                 self.children = dock_bar.config.pinned_folders[self.name]
                 logger.info("Dropped '%s' into folder '%s'", desktop_path, self.name)
             event.acceptProposedAction()
+        elif mime.hasUrls():
+            # App-folders (FolderIcon) represent collections of .desktop shortcuts,
+            # not filesystem directories — file drops are not meaningful here.
+            # Req 10.6: silently ignore.
+            logger.debug(
+                "FolderIcon '%s': external file drop ignored (not a filesystem folder)",
+                self.name,
+            )
+            event.ignore()
         else:
             event.ignore()
 
@@ -512,15 +542,64 @@ class HomeDirFolderIcon(QWidget):
         if not event.mimeData().hasUrls():
             event.ignore()
             return
-        move = event.proposedAction() == Qt.DropAction.MoveAction
-        copied = drop_files_into_folder(
-            event.mimeData().urls(), self.folder_path, move=move
-        )
-        if copied:
-            self._prefetch_files()
-            event.acceptProposedAction()
-        else:
+        paths = [
+            Path(url.toLocalFile())
+            for url in event.mimeData().urls()
+            if url.isLocalFile()
+        ]
+        if not paths:
             event.ignore()
+            return
+        self._move_files_into(paths)
+        event.acceptProposedAction()
+
+    def _move_files_into(self, paths: list[Path]):
+        """Move *paths* into this folder (Req 10.1–10.6).
+
+        - Shows Move_Confirmation when ``config.confirm_folder_drop`` is True.
+        - On confirm (or if confirmation is disabled), calls ``file_ops.move_into``.
+        - Skips same-parent and self-drop silently.
+        - Shows a summary dialog for failures/conflicts.
+        """
+        target_dir = Path(self.folder_path)
+
+        if self.config.confirm_folder_drop:
+            if not file_ops.confirm_move(self.window(), paths, f'"{target_dir.name}"'):
+                logger.debug(
+                    "_move_files_into: user cancelled for '%s'", self.folder_path
+                )
+                return
+
+        results = file_ops.move_into(paths, target_dir)
+
+        ok = [r for r in results if r.ok]
+        failures = [
+            r
+            for r in results
+            if not r.ok
+            and r.error
+            not in ("Already in target folder", "Source and target are the same")
+        ]
+
+        if ok:
+            self._prefetch_files()
+
+        if failures:
+            self._report_move_failures(failures)
+
+    def _report_move_failures(self, failures):
+        """Show a summary dialog for items that could not be moved."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        lines = "\n".join(f"  • {r.path.name}: {r.error}" for r in failures)
+        msg = QMessageBox(self.window())
+        msg.setWindowTitle("Move Failed")
+        msg.setText(f"{len(failures)} item(s) could not be moved.")
+        msg.setDetailedText(lines)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        msg.exec()
+        logger.warning("_move_files_into: %d failure(s): %s", len(failures), lines)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

@@ -438,7 +438,10 @@ class TestHomeDirFolderIcon:
         dest = tmp_path / "documents"
         dest.mkdir()
 
-        icon = HomeDirFolderIcon(str(dest), config)
+        cfg_no_confirm = DockConfig(
+            icon_size=config.icon_size, confirm_folder_drop=False
+        )
+        icon = HomeDirFolderIcon(str(dest), cfg_no_confirm)
         icon.setParent(fake_dock_bar)
 
         mime = QMimeData()

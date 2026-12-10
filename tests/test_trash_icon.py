@@ -4,7 +4,6 @@ Headless-safe: QT_QPA_PLATFORM=offscreen, filesystem and subprocess mocked.
 """
 
 import os
-import subprocess
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -199,36 +198,49 @@ def _gio_result(returncode=0, stderr=""):
     return m
 
 
+def _patch_file_ops(monkeypatch, results_by_path):
+    """Patch confirm_move + move_to_trash + _report_trash_failures.
+
+    *results_by_path* maps path string -> ok bool.
+    """
+    from linxdock.file_ops import Result
+    from pathlib import Path
+
+    monkeypatch.setattr("linxdock.file_ops.confirm_move", lambda *a, **k: True)
+    monkeypatch.setattr(
+        "linxdock.trash_icon.TrashIcon._report_trash_failures",
+        lambda self, failures: None,
+    )
+
+    def fake_move_to_trash(paths):
+        return [
+            Result(path=Path(p), ok=results_by_path.get(str(p), True)) for p in paths
+        ]
+
+    monkeypatch.setattr("linxdock.file_ops.move_to_trash", fake_move_to_trash)
+
+
 def test_move_files_to_trash_emits_signal(trash_icon, monkeypatch):
+    _patch_file_ops(monkeypatch, {"/tmp/a.txt": True, "/tmp/b.txt": True})
     emitted = []
     trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
-    monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.run",
-        Mock(return_value=_gio_result(0)),
-    )
     trash_icon.move_files_to_trash(["/tmp/a.txt", "/tmp/b.txt"])
     assert emitted == [["/tmp/a.txt", "/tmp/b.txt"]]
 
 
 def test_move_files_to_trash_skips_failures(trash_icon, monkeypatch):
+    _patch_file_ops(monkeypatch, {"/bad": False, "/good": True})
     emitted = []
     trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
-    results = iter([_gio_result(1, "nope"), _gio_result(0)])
-    monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.run",
-        Mock(side_effect=lambda *a, **k: next(results)),
-    )
     trash_icon.move_files_to_trash(["/bad", "/good"])
     assert emitted == [["/good"]]
 
 
 def test_move_files_to_trash_no_gio(trash_icon, monkeypatch):
+    # Simulate total failure (all paths fail) — signal never emitted.
+    _patch_file_ops(monkeypatch, {"/a": False})
     emitted = []
     trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
-    monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.run",
-        Mock(side_effect=FileNotFoundError("gio")),
-    )
     trash_icon.move_files_to_trash(["/a"])
     assert emitted == []
 
@@ -375,52 +387,30 @@ def test_empty_trash_direct_manual_fallback(trash_icon, home, monkeypatch):
 
 
 def test_move_to_trash_success(trash_icon, monkeypatch):
-    """All files trashed successfully -> signal emitted with every path,
-    gio invoked once per path, and a scanner restart is triggered so the
-    trash count / icon state refreshes."""
+    """All files trashed successfully -> signal emitted with every path."""
+    _patch_file_ops(monkeypatch, {"/tmp/one.txt": True, "/tmp/two.txt": True})
     emitted = []
     trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
-    run = Mock(return_value=_gio_result(0))
-    monkeypatch.setattr("linxdock.trash_icon.subprocess.run", run)
 
     trash_icon.move_files_to_trash(["/tmp/one.txt", "/tmp/two.txt"])
 
-    assert run.call_count == 2
-    assert [c.args[0] for c in run.call_args_list] == [
-        ["gio", "trash", "/tmp/one.txt"],
-        ["gio", "trash", "/tmp/two.txt"],
-    ]
     assert emitted == [["/tmp/one.txt", "/tmp/two.txt"]]
 
 
 def test_move_to_trash_mixed_success_failure(trash_icon, monkeypatch):
-    """Failure path: only successfully trashed files are reported; the
-    failing one is skipped without aborting the loop."""
+    """Failure path: only successfully trashed files are reported."""
+    _patch_file_ops(monkeypatch, {"/ok1": True, "/bad": False, "/ok2": True})
     emitted = []
     trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
-    results = iter(
-        [
-            _gio_result(0),
-            _gio_result(1, "permission denied"),
-            _gio_result(0),
-        ]
-    )
-    monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.run",
-        Mock(side_effect=lambda *a, **k: next(results)),
-    )
     trash_icon.move_files_to_trash(["/ok1", "/bad", "/ok2"])
     assert emitted == [["/ok1", "/ok2"]]
 
 
 def test_move_to_trash_timeout_emits_nothing(trash_icon, monkeypatch):
-    """Timeout path: no signal for the timed-out file."""
+    """Failure path: all failing -> no signal emitted."""
+    _patch_file_ops(monkeypatch, {"/slow": False})
     emitted = []
     trash_icon.files_trashed.connect(lambda paths: emitted.append(paths))
-    monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.run",
-        Mock(side_effect=subprocess.TimeoutExpired(cmd="gio", timeout=5)),
-    )
     trash_icon.move_files_to_trash(["/slow"])
     assert emitted == []
 
@@ -428,10 +418,7 @@ def test_move_to_trash_timeout_emits_nothing(trash_icon, monkeypatch):
 def test_move_to_trash_refreshes_count(trash_icon, fake_scanner, monkeypatch):
     """Count refresh: after files are trashed the trash directory watcher
     fires and a fresh scan is started, updating the emptiness state."""
-    monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.run",
-        Mock(return_value=_gio_result(0)),
-    )
+    _patch_file_ops(monkeypatch, {"/a": True})
     trash_icon.move_files_to_trash(["/a"])
 
     scans_before = len(fake_scanner.instances)
@@ -451,7 +438,7 @@ def test_move_to_trash_via_drop_event(trash_icon, monkeypatch):
     )
     ev = _drop_event(urls=["/tmp/a.txt", "/tmp/b.txt"])
     trash_icon.dropEvent(ev)
-    assert calls == [["/tmp/a.txt", "/tmp/b.txt"]]
+    assert calls == [[Path("/tmp/a.txt"), Path("/tmp/b.txt")]]
     assert ev.isAccepted()
 
 
