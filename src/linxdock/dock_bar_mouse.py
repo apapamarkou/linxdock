@@ -121,7 +121,9 @@ class DockBarMouseEvents:
             elif isinstance(icon, TrashIcon):
                 icon._show_context_menu(event.globalPosition().toPoint())
             else:
-                menu = create_dock_context_menu(self, self)
+                menu = create_dock_context_menu(
+                    self, self, event.globalPosition().toPoint()
+                )
                 if menu is not None:
                     menu.exec(event.globalPosition().toPoint())
         else:

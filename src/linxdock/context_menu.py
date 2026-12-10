@@ -519,11 +519,17 @@ def _add_separator(parent):
     logger.info("Added separator")
 
 
-def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
+def create_dock_context_menu(dock_bar, parent, click_pos=None) -> "QMenu | None":
     """Create context menu for empty dock area.
 
     On Wayland+layer-shell: shows an OverlayPopup and returns None.
     On X11: returns a QMenu.
+
+    Args:
+        dock_bar: The DockBar widget.
+        parent: The parent widget (usually also the DockBar).
+        click_pos: Global QPoint of the right-click. When given, the menu
+                   anchors at that position instead of the widget centre.
     """
     from .layer_shell import layer_shell_active
 
@@ -553,9 +559,12 @@ def create_dock_context_menu(dock_bar, parent) -> "QMenu | None":
             ),
         ]
         dock_window = parent.window()
-        anchor = dock_window.local_to_screen(
-            parent.mapTo(dock_window, parent.rect().center())
-        )
+        if click_pos is not None:
+            anchor = click_pos
+        else:
+            anchor = dock_window.local_to_screen(
+                parent.mapTo(dock_window, parent.rect().center())
+            )
         _show_overlay_menu(items, anchor, parent, dock_window=dock_window)
         logger.info("overlay popup: dock context menu")
         return None
