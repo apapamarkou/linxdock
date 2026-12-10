@@ -3,7 +3,10 @@
 import json
 import logging
 import os
+import re
 import tempfile
+import uuid
+from pathlib import Path
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import (
@@ -28,6 +31,73 @@ _KWIN_SCRIPTING_IFACE = "org.kde.kwin.Scripting"
 
 _MONITOR_PLUGIN = "linxdock_monitor"
 _ACTIVATE_PLUGIN = "linxdock_activate"
+
+# Metadata comment prefix embedded in every generated KWin script so
+# scripts can later be attributed to (and unloaded by) the dock instance
+# that loaded them. Format: "// linxdock-instance-uuid: <uuid>"
+INSTANCE_UUID_MARKER = "linxdock-instance-uuid"
+_UUID_COMMENT_RE = re.compile(
+    rf"^\s*//\s*{INSTANCE_UUID_MARKER}\s*:\s*(\S+)\s*$", re.MULTILINE
+)
+
+
+def parse_script_uuid(content: str) -> str | None:
+    """Extract the linxdock instance UUID from a KWin script's metadata.
+
+    Returns the UUID from the first `// linxdock-instance-uuid: <uuid>`
+    comment line, or None if the script carries no (or malformed) tag.
+    """
+    match = _UUID_COMMENT_RE.search(content)
+    return match.group(1) if match else None
+
+
+def read_script_instance_id(path: str) -> str | None:
+    """Read a KWin script file and return its embedded instance UUID.
+
+    KWin's scripting D-Bus API offers no way to read back a loaded
+    script's contents, so attribution is done from the script file
+    itself (KWin loads scripts from files we wrote).
+    """
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            content = f.read()
+    except OSError as e:
+        logger.debug(f"read_script_instance_id({path}): {e}")
+        return None
+    return parse_script_uuid(content)
+
+
+# Temp-file suffixes _write_tmp() uses for the scripts it hands to KWin.
+_SCRIPT_SUFFIXES = ("_monitor.js", "_winctl.js")
+
+
+def find_linxdock_script_files() -> list[tuple[str, str | None]]:
+    """Scan temp dirs for linxdock KWin script files from any instance.
+
+    KWin's scripting D-Bus API cannot enumerate loaded scripts, so the
+    dock attributes scripts from the (persistent) files KWin loaded them
+    from — including stale ones left by previous, killed instances.
+
+    Returns (path, instance_uuid) pairs; uuid is None for untagged files
+    (e.g. written before UUID tagging was introduced).
+    """
+    dirs: list[Path] = []
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        dirs.append(Path(runtime))
+    dirs.append(Path(tempfile.gettempdir()))
+    results: list[tuple[str, str | None]] = []
+    for d in dict.fromkeys(dirs):  # dedupe, keep order
+        try:
+            entries = list(d.iterdir())
+        except OSError:
+            continue
+        for p in entries:
+            if not p.is_file() or not p.name.endswith(_SCRIPT_SUFFIXES):
+                continue
+            results.append((str(p), read_script_instance_id(str(p))))
+    return results
+
 
 # KWin Plasma 6 monitor script — reports all normal windows via D-Bus on any change.
 _MONITOR_SCRIPT = """\
@@ -59,7 +129,8 @@ workspace.windowRemoved.connect(snapshot);
 workspace.windowActivated.connect(snapshot);
 """
 
-# Window-control script templates — {id} replaced with a JSON string literal.
+# Window-control script templates — {id} replaced with a JSON string literal,
+# {token} with the completion token passed back via OneShotDone.
 _ACTIVATE_TMPL = """\
 (function() {{
   var wins = workspace.windowList();
@@ -87,6 +158,8 @@ _ACTIVATE_TMPL = """\
       break;
     }}
   }}
+  callDBus("com.example.linxdock.kwin", "/kwin",
+           "com.example.linxdock.KWin", "OneShotDone", {token});
 }})();
 """
 
@@ -100,6 +173,8 @@ _MINIMIZE_TMPL = """\
       break;
     }}
   }}
+  callDBus("com.example.linxdock.kwin", "/kwin",
+           "com.example.linxdock.KWin", "OneShotDone", {token});
 }})();
 """
 
@@ -113,14 +188,55 @@ _CLOSE_TMPL = """\
       break;
     }}
   }}
+  callDBus("com.example.linxdock.kwin", "/kwin",
+           "com.example.linxdock.KWin", "OneShotDone", {token});
 }})();
 """
+
+
+def new_instance_uuid() -> str:
+    """Generate a UUID identifying one dock process run.
+
+    Used to distinguish KWin scripts loaded by this instance from stale
+    scripts left behind by previous (e.g. Ctrl+C-killed) runs.
+    """
+    return uuid.uuid4().hex
+
+
+def get_state_dir() -> Path:
+    """Return the linxdock state directory (~/.local/state/linxdock)."""
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "linxdock"
+
+
+def get_instance_id_path() -> Path:
+    """Return the path of the current-instance id file."""
+    return get_state_dir() / "instance.id"
+
+
+def save_instance_id(instance_id: str) -> bool:
+    """Persist instance_id to ~/.local/state/linxdock/instance.id.
+
+    Uses a temp file + os.replace() for an atomic-safe write. The dock
+    keeps running (returns False) if the state dir is not writable.
+    """
+    try:
+        state_dir = get_state_dir()
+        state_dir.mkdir(parents=True, exist_ok=True)
+        tmp = state_dir / f".instance.id.{os.getpid()}.tmp"
+        tmp.write_text(instance_id + "\n", encoding="utf-8")
+        os.replace(tmp, get_instance_id_path())
+        return True
+    except OSError as e:
+        logger.warning(f"KWinBackend: cannot persist instance id: {e}")
+        return False
 
 
 class _KWinDBusObject(QObject):
     """D-Bus adaptor object exposed at _PATH / _IFACE."""
 
     windows_changed = pyqtSignal(str)  # raw JSON string
+    oneshot_done = pyqtSignal(str)  # one-shot completion token
 
     @pyqtSlot(str)
     def WindowsChanged(self, json_str: str):
@@ -128,6 +244,13 @@ class _KWinDBusObject(QObject):
             self.windows_changed.emit(json_str)
         except (RuntimeError, ValueError) as e:
             logger.error(f"WindowsChanged slot error: {e}")
+
+    @pyqtSlot(str)
+    def OneShotDone(self, token: str):
+        try:
+            self.oneshot_done.emit(token)
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"OneShotDone slot error: {e}")
 
 
 class KWinBackend(QObject):
@@ -138,17 +261,25 @@ class KWinBackend(QObject):
 
     windows_changed = pyqtSignal(dict)
 
-    def __init__(self, desktop_index, parent=None):
+    def __init__(self, desktop_index, parent=None, instance_id=None):
         super().__init__(parent)
+        # Unique identifier for this dock instance, used to tag KWin scripts
+        # so stale scripts from previous runs can be distinguished.
+        self.instance_id = instance_id or new_instance_uuid()
+        save_instance_id(self.instance_id)
         self._index = desktop_index
         self._bus = QDBusConnection.sessionBus()
         self._dbus_obj = _KWinDBusObject()
         self._dbus_obj.windows_changed.connect(self._on_raw)
+        self._dbus_obj.oneshot_done.connect(self._on_oneshot_done)
         self._monitor_tmp: str | None = None
         # File of the most recent one-shot control script. KWin reads the
         # script file ASYNCHRONOUSLY after run(), so it must outlive run().
         self._oneshot_tmp: str | None = None
         self._oneshot_gen = 0
+        # Generation of the one-shot already cleaned up (callback received
+        # or safety-net fired), used to make _finish_oneshot idempotent.
+        self._oneshot_done_gen = 0
         self._registered = False
         self._active_window: str | None = None
         # True once WE own _SERVICE on the bus. KWin's callDBus delivers to
@@ -164,11 +295,29 @@ class KWinBackend(QObject):
     #  Public API
     # ------------------------------------------------------------------ #
 
+    def plugin_name(self, base: str) -> str:
+        """Return a KWin script (plugin) name scoped to this instance.
+
+        Combining the shared base name with this instance's UUID lets the
+        dock recognize and unload only scripts it loaded itself.
+        """
+        return f"{base}_{self.instance_id}"
+
+    def _tag_script(self, content: str) -> str:
+        """Prefix script content with this instance's UUID metadata comment."""
+        return f"// {INSTANCE_UUID_MARKER}: {self.instance_id}\n" + content
+
     def start(self):
         """Register D-Bus object and load the KWin monitor script."""
-        # A previous instance killed with Ctrl+C never unloaded its one-shot;
-        # the monitor's /Scripting start would then re-run that stale click.
-        self._unload_script(_ACTIVATE_PLUGIN)
+        # A previous instance killed with Ctrl+C may have left one-shot
+        # scripts behind. Those belong to another instance and must be
+        # left alone (Task 3.1.5); only log their presence for diagnosis.
+        for p, uid in find_linxdock_script_files():
+            if uid is not None and uid != self.instance_id:
+                logger.info(
+                    f"KWinBackend: stale script {p} (owner {uid}) "
+                    f"left alone — not owned by this instance"
+                )
         try:
             self._register_service()
         except (RuntimeError, OSError) as e:
@@ -212,11 +361,11 @@ class KWinBackend(QObject):
         """Stop retry timer, unload KWin scripts and unregister D-Bus object."""
         self._service_retry_timer.stop()
         try:
-            self._unload_script(_MONITOR_PLUGIN)
+            self._unload_script(self.plugin_name(_MONITOR_PLUGIN), self._monitor_tmp)
         except (RuntimeError, OSError) as e:
             logger.debug(f"stop unload monitor: {e}")
         try:
-            self._unload_script(_ACTIVATE_PLUGIN)
+            self._unload_script(self.plugin_name(_ACTIVATE_PLUGIN), self._oneshot_tmp)
         except (RuntimeError, OSError) as e:
             logger.debug(f"stop unload activate: {e}")
         if self._registered:
@@ -253,9 +402,22 @@ class KWinBackend(QObject):
         return self._active_window
 
     def _run_window_script(self, template: str, window_id, timestamp=None) -> bool:
-        """Load, run and unload a one-shot window-control script."""
+        """Load, run and clean up a one-shot window-control script.
+
+        Cleanup is event-driven: the script reports completion via the
+        OneShotDone D-Bus callback (token = "<instance-uuid>:<gen>"), which
+        unloads it as soon as KWin has executed it. A bounded safety-net
+        timer only covers the case where the callback never arrives
+        (script error, D-Bus name not owned).
+        """
         try:
-            script = template.format(id=json.dumps(str(window_id)))
+            self._oneshot_gen += 1
+            gen = self._oneshot_gen
+            token = f"{self.instance_id}:{gen}"
+            script = template.format(
+                id=json.dumps(str(window_id)), token=json.dumps(token)
+            )
+            script = self._tag_script(script)
             # If we have a timestamp, log it (KWin scripts don't directly use timestamps,
             # but having it in logs helps debugging)
             if timestamp:
@@ -263,28 +425,38 @@ class KWinBackend(QObject):
                     f"_run_window_script: activation requested with timestamp {timestamp}ms"
                 )
 
-            # Remove the previous one-shot's file (long since consumed), then
-            # write the new one. DO NOT delete it right after run(): KWin's
-            # Script::run() reads the file on a worker thread, so deleting it
-            # here makes KWin execute an empty script (silent no-op).
+            # Unload and remove the previous one-shot (long since consumed);
+            # only scripts owned by this instance are ever unloaded. DO NOT
+            # delete it right after run(): KWin's Script::run() reads the
+            # file on a worker thread, so deleting it here makes KWin
+            # execute an empty script (silent no-op).
+            self._unload_script(self.plugin_name(_ACTIVATE_PLUGIN), self._oneshot_tmp)
             self._remove_file(self._oneshot_tmp)
             tmp = self._write_tmp(script, suffix="_winctl.js")
             self._oneshot_tmp = tmp
-            self._unload_script(_ACTIVATE_PLUGIN)
-            script_id = self._load_script(tmp, _ACTIVATE_PLUGIN)
+            script_id = self._load_script(tmp, self.plugin_name(_ACTIVATE_PLUGIN))
             if script_id < 0:
                 return False
             # /Scripting start is the path proven to execute scripts here;
             # run() on /Scripting/Script<id> returned success yet never ran
             # the script (it then ran on the NEXT start, e.g. at dock restart).
             self._run_script(script_id)
-            self._oneshot_gen += 1
-            gen = self._oneshot_gen
-            QTimer.singleShot(1500, lambda: self._finish_oneshot(gen, tmp))
+            # Safety net ONLY: normal cleanup happens in _on_oneshot_done
+            # as soon as the script itself confirms completion. This bound
+            # is not the primary mechanism, just a last-resort cleanup.
+            QTimer.singleShot(3000, lambda: self._finish_oneshot(gen, tmp, token))
             return True
         except (RuntimeError, ValueError, OSError) as e:
             logger.error(f"KWinBackend window control for {window_id}: {e}")
             return False
+
+    def _on_oneshot_done(self, token: str):
+        """OneShotDone callback: the script ran; clean it up immediately."""
+        instance, _, gen_str = token.rpartition(":")
+        if instance != self.instance_id or not gen_str.isdigit():
+            logger.debug(f"OneShotDone: ignoring foreign/invalid token {token!r}")
+            return
+        self._finish_oneshot(int(gen_str), self._oneshot_tmp, token)
 
     # ------------------------------------------------------------------ #
     #  D-Bus registration
@@ -371,11 +543,15 @@ class KWinBackend(QObject):
         self._run_script(script_id)
         return False
 
-    def _finish_oneshot(self, gen: int, tmp: str):
-        """Unload the one-shot once KWin has had time to run it."""
+    def _finish_oneshot(self, gen: int, tmp: str | None, token: str):
+        """Unload the one-shot once it has run (callback or safety net)."""
         if gen != self._oneshot_gen:
             return  # a newer one-shot owns the plugin name now
-        self._unload_script(_ACTIVATE_PLUGIN)
+        if gen <= self._oneshot_done_gen:
+            return  # already cleaned up via the OneShotDone callback
+        self._oneshot_done_gen = gen
+        logger.debug(f"one-shot gen={gen} finished (token={token}); unloading")
+        self._unload_script(self.plugin_name(_ACTIVATE_PLUGIN), tmp)
         self._remove_file(tmp)
         if self._oneshot_tmp == tmp:
             self._oneshot_tmp = None
@@ -388,11 +564,44 @@ class KWinBackend(QObject):
             except OSError:
                 pass
 
-    def _unload_script(self, plugin: str):
+    def _unload_script(self, plugin: str, path: str | None = None) -> str | None:
+        """Unload the KWin script named `plugin` only if this instance owns it.
+
+        Ownership is decided from the script file's embedded instance UUID
+        (Task 3.1.5):
+
+        - Parsed owner == this instance's UUID -> unload.
+        - No owner (missing/unreadable/untagged file) but the plugin name
+          is scoped to this instance's UUID -> unload (only this instance
+          can have loaded a script under that name).
+        - Parsed owner belongs to another (possibly still running)
+          instance -> log and skip; stale/foreign scripts are left alone.
+
+        Returns the parsed owner UUID (None when no tag was found).
+        """
+        owner = read_script_instance_id(path) if path else None
+        if path:
+            logger.debug(
+                f"unloadScript({plugin}): script file owned by "
+                f"instance {owner!r} (this instance: {self.instance_id!r})"
+            )
+        if owner is not None and owner != self.instance_id:
+            logger.info(
+                f"unloadScript({plugin}): skipping — script belongs to "
+                f"instance {owner}, not this one"
+            )
+            return owner
+        if owner is None and not plugin.endswith(self.instance_id):
+            logger.info(
+                f"unloadScript({plugin}): skipping — no UUID tag and "
+                f"plugin name not scoped to this instance"
+            )
+            return None
         iface = self._scripting_iface()
         reply = iface.call("unloadScript", plugin)
         if reply.type() == QDBusMessage.MessageType.ErrorMessage:
             logger.debug(f"unloadScript({plugin}): {reply.errorMessage()}")
+        return owner
 
     def _write_tmp(self, content: str, suffix: str = ".js") -> str:
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir())
@@ -402,11 +611,17 @@ class KWinBackend(QObject):
         return path
 
     def _load_monitor(self):
-        self._remove_file(self._monitor_tmp)  # re-arm is called several times
-        self._monitor_tmp = self._write_tmp(_MONITOR_SCRIPT, suffix="_monitor.js")
-        # Unload stale instance first (ignore errors)
-        self._unload_script(_MONITOR_PLUGIN)
-        script_id = self._load_script(self._monitor_tmp, _MONITOR_PLUGIN)
+        old = self._monitor_tmp  # re-arm is called several times
+        # Unload our previous monitor first (UUID-filtered); the old
+        # file is removed afterwards.
+        self._unload_script(self.plugin_name(_MONITOR_PLUGIN), old)
+        self._remove_file(old)
+        self._monitor_tmp = self._write_tmp(
+            self._tag_script(_MONITOR_SCRIPT), suffix="_monitor.js"
+        )
+        script_id = self._load_script(
+            self._monitor_tmp, self.plugin_name(_MONITOR_PLUGIN)
+        )
         if script_id < 0:
             logger.warning(
                 "KWinBackend: failed to load monitor script — running-app tracking disabled"
