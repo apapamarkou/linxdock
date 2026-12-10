@@ -178,12 +178,12 @@ linxdock exposes a D-Bus interface for scripting and integration.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `PinApp` | `s → b` | Pin application by .desktop path |
-| `UnpinApp` | `s → b` | Unpin application by .desktop path |
+| `PinApp` | `s → s` | Pin application by .desktop path; returns "ok" or "error: ..." |
+| `UnpinApp` | `s → s` | Unpin application by .desktop path; returns "ok" or "error: ..." |
 | `GetPinnedApps` | `→ as` | Get list of pinned .desktop paths |
-| `SetBadge` | `si → ()` | Set numeric badge on icon |
-| `SetProgress` | `sd → ()` | Set progress bar (0.0-1.0) |
-| `BounceApp` | `s → ()` | Trigger bounce animation |
+| `SetBadge` | `si → s` | Set numeric badge on icon (0-999); returns "ok" or "error: ..." |
+| `SetProgress` | `sd → s` | Set progress bar (0.0-1.0 or -1); returns "ok" or "error: ..." |
+| `BounceApp` | `s → s` | Trigger bounce animation; returns "ok" or "error: ..." |
 | `UpdateRunningApps` | `a{si} → ()` | Update running window list |
 | `Quit` | `→ ()` | Exit linxdock |
 

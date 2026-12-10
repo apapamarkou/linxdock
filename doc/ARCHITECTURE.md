@@ -446,12 +446,12 @@ class AppEntry:
 - `DockDBusService(QObject)`: D-Bus interface implementation
 
 **Methods (exposed via D-Bus):**
-- `PinApp(desktop_path: str) -> bool`
-- `UnpinApp(desktop_path: str) -> bool`
+- `PinApp(desktop_path: str) -> str`  ("ok" / "error: <reason>")
+- `UnpinApp(desktop_path: str) -> str`  ("ok" / "error: <reason>")
 - `GetPinnedApps() -> list[str]`
-- `SetBadge(desktop_path: str, count: int)`
-- `SetProgress(desktop_path: str, progress: float)`
-- `BounceApp(desktop_path: str)`
+- `SetBadge(desktop_path: str, count: int) -> str`  (validated 0-999)
+- `SetProgress(desktop_path: str, progress: float) -> str`  (validated 0.0-1.0 or -1)
+- `BounceApp(desktop_path: str) -> str`
 - `UpdateRunningApps(apps: dict[str, list[int]])`
 - `Quit()`
 

@@ -61,16 +61,122 @@ class TestGetPinnedApps:
 
 
 class TestPinApp:
-    def test_success_returns_true(self, adapter, dock_bar):
-        result = adapter.PinApp("/usr/share/applications/foo.desktop")
-        assert result is True
-        dock_bar.pin_app.assert_called_once_with("/usr/share/applications/foo.desktop")
+    def test_success_returns_ok(self, adapter, dock_bar, tmp_path):
+        p = tmp_path / "app.desktop"
+        p.write_text("[Desktop Entry]\nName=Test\n")
+        result = adapter.PinApp(str(p))
+        assert result == "ok"
+        dock_bar.pin_app.assert_called_once_with(str(p))
 
-    def test_exception_returns_false(self, adapter, dock_bar):
+    def test_exception_returns_error_response(self, adapter, dock_bar, tmp_path):
         dock_bar.pin_app.side_effect = RuntimeError("boom")
-        result = adapter.PinApp("/usr/share/applications/bad.desktop")
-        assert result is False
+        p = tmp_path / "app.desktop"
+        p.write_text("")
+        result = adapter.PinApp(str(p))
+        assert result.startswith("error:")
 
-    def test_empty_path_still_delegates(self, adapter, dock_bar):
-        adapter.PinApp("")
-        dock_bar.pin_app.assert_called_once_with("")
+    def test_empty_path_returns_error_response(self, adapter, dock_bar):
+        result = adapter.PinApp("")
+        assert result.startswith("error: invalid desktop_path")
+        dock_bar.pin_app.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Quit authentication (task 2.4.10)
+# ---------------------------------------------------------------------------
+
+
+def _make_quit_message(token=None):
+    from PyQt6.QtDBus import QDBusMessage
+
+    message = QDBusMessage.createMethodCall(
+        "io.github.linxdock",
+        "/io/github/linxdock",
+        "io.github.linxdock.Dock1",
+        "Quit",
+    )
+    if token is not None:
+        message.setArguments([token])
+    return message
+
+
+class TestQuitAuthentication:
+    def test_authorized_same_uid_returns_ok_and_quits(self, adapter, monkeypatch):
+        import os
+
+        from PyQt6.QtWidgets import QApplication
+
+        monkeypatch.setattr(QApplication, "quit", lambda: None)
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid",
+            lambda message: os.getuid(),
+        )
+        result = adapter.Quit(_make_quit_message())
+        assert result == "ok"
+
+    def test_unauthorized_different_uid_rejected(self, adapter, monkeypatch):
+        from PyQt6.QtWidgets import QApplication
+
+        quit_mock = MagicMock()
+        monkeypatch.setattr(QApplication, "quit", quit_mock)
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid",
+            lambda message: 99999,
+        )
+        result = adapter.Quit(_make_quit_message())
+        assert result.startswith("error: unauthorized Quit")
+        quit_mock.assert_not_called()
+
+    def test_token_match_authorizes_when_uid_unavailable(self, adapter, monkeypatch):
+        from PyQt6.QtWidgets import QApplication
+
+        quit_mock = MagicMock()
+        monkeypatch.setattr(QApplication, "quit", quit_mock)
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid",
+            lambda message: None,
+        )
+        monkeypatch.setenv("LINXDOCK_QUIT_TOKEN", "secret-token")
+        result = adapter.Quit(_make_quit_message("secret-token"))
+        assert result == "ok"
+        quit_mock.assert_called_once()
+
+    def test_token_mismatch_rejected(self, adapter, monkeypatch):
+        from PyQt6.QtWidgets import QApplication
+
+        quit_mock = MagicMock()
+        monkeypatch.setattr(QApplication, "quit", quit_mock)
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid",
+            lambda message: None,
+        )
+        monkeypatch.setenv("LINXDOCK_QUIT_TOKEN", "secret-token")
+        result = adapter.Quit(_make_quit_message("wrong-token"))
+        assert result.startswith("error: unauthorized Quit")
+        quit_mock.assert_not_called()
+
+    def test_no_uid_no_token_config_rejected(self, adapter, monkeypatch):
+        from PyQt6.QtWidgets import QApplication
+
+        quit_mock = MagicMock()
+        monkeypatch.setattr(QApplication, "quit", quit_mock)
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid",
+            lambda message: None,
+        )
+        monkeypatch.delenv("LINXDOCK_QUIT_TOKEN", raising=False)
+        result = adapter.Quit(_make_quit_message())
+        assert result.startswith("error: unauthorized Quit")
+        quit_mock.assert_not_called()
+
+    def test_unauthorized_call_logs_warning(self, adapter, monkeypatch, caplog):
+        import logging
+
+        monkeypatch.setattr(
+            "linxdock.dbus_adapter._resolve_caller_uid",
+            lambda message: 99999,
+        )
+        with caplog.at_level(logging.WARNING, logger="linxdock.dbus_adapter"):
+            result = adapter.Quit(_make_quit_message())
+        assert result.startswith("error: unauthorized Quit")
+        assert any("Quit" in r.message for r in caplog.records)
