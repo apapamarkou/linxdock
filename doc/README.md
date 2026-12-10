@@ -117,9 +117,9 @@ The dock will appear at the bottom of your screen with default settings.
 
 **Method 3: D-Bus command**
 ```bash
-gdbus call --session --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.PinApp \
+gdbus call --session --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.PinApp \
   '/usr/share/applications/firefox.desktop'
 ```
 
@@ -137,7 +137,7 @@ auto_hide = false
 auto_hide_delay_ms = 300
 transparency = 0.85          # 0.0-1.0
 zoom_enabled = true
-zoom_factor = 1.5            # 1.0-2.5
+zoom_factor = 1.5            # 1.25-1.75
 zoom_range = 3               # icons affected by zoom
 show_labels = false
 label_font_size = 11
@@ -187,16 +187,16 @@ linxdock exposes a D-Bus interface for scripting and integration.
 | `UpdateRunningApps` | `a{si} → ()` | Update running window list |
 | `Quit` | `→ ()` | Exit linxdock |
 
-**D-Bus Service:** `com.example.linxdock`  
-**Object Path:** `/com/example/linxdock/Dock1`  
-**Interface:** `com.example.linxdock.Dock1`
+**D-Bus Service:** `io.github.linxdock`  
+**Object Path:** `/io/github/linxdock`  
+**Interface:** `io.github.linxdock.Dock1`
 
 ### Example: Set Badge Count
 
 ```bash
-gdbus call --session --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.SetBadge \
+gdbus call --session --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.SetBadge \
   '/usr/share/applications/thunderbird.desktop' 5
 ```
 

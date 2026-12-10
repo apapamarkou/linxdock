@@ -179,7 +179,7 @@ class TestLiveInvalidInputs:
                 "dbus-send",
                 "--session",
                 "--print-reply",
-                "--dest=io.github.linxdock",
+                "--dest=" + DBUS_SERVICE_NAME,
                 DBUS_OBJECT_PATH,
                 f"{DBUS_INTERFACE}.SetProgress",
                 f"string:{valid}",

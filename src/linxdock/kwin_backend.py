@@ -18,12 +18,12 @@ from PyQt6.QtDBus import (
 logger = logging.getLogger(__name__)
 
 _SERVICE = (
-    "com.example.linxdock.kwin"  # dedicated name: the main 'com.example.linxdock'
+    "io.github.linxdock.kwin"  # dedicated name: the main 'io.github.linxdock'
 )
-# name is (re)taken by dbus_service.py (dbus-python), which would steal KWin's
+# name is (re)taken by dbus_adapter.py (QtDBus), which would steal KWin's
 # callDBus deliveries away from this object and break window tracking.
 _PATH = "/kwin"
-_IFACE = "com.example.linxdock.KWin"
+_IFACE = "io.github.linxdock.KWin"
 
 _KWIN_SERVICE = "org.kde.KWin"
 _KWIN_SCRIPTING_PATH = "/Scripting"
@@ -118,8 +118,8 @@ function snapshot() {
     });
   }
   callDBus(
-    "com.example.linxdock.kwin", "/kwin",
-    "com.example.linxdock.KWin", "WindowsChanged",
+    "io.github.linxdock.kwin", "/kwin",
+    "io.github.linxdock.KWin", "WindowsChanged",
     JSON.stringify(out)
   );
 }
@@ -158,8 +158,8 @@ _ACTIVATE_TMPL = """\
       break;
     }}
   }}
-  callDBus("com.example.linxdock.kwin", "/kwin",
-           "com.example.linxdock.KWin", "OneShotDone", {token});
+  callDBus("io.github.linxdock.kwin", "/kwin",
+           "io.github.linxdock.KWin", "OneShotDone", {token});
 }})();
 """
 
@@ -173,8 +173,8 @@ _MINIMIZE_TMPL = """\
       break;
     }}
   }}
-  callDBus("com.example.linxdock.kwin", "/kwin",
-           "com.example.linxdock.KWin", "OneShotDone", {token});
+  callDBus("io.github.linxdock.kwin", "/kwin",
+           "io.github.linxdock.KWin", "OneShotDone", {token});
 }})();
 """
 
@@ -188,8 +188,8 @@ _CLOSE_TMPL = """\
       break;
     }}
   }}
-  callDBus("com.example.linxdock.kwin", "/kwin",
-           "com.example.linxdock.KWin", "OneShotDone", {token});
+  callDBus("io.github.linxdock.kwin", "/kwin",
+           "io.github.linxdock.KWin", "OneShotDone", {token});
 }})();
 """
 
@@ -463,7 +463,7 @@ class KWinBackend(QObject):
     # ------------------------------------------------------------------ #
 
     def _register_service(self):
-        # Request the service name (may already be owned by dbus_service.py via dbus-python)
+        # Request the service name (may already be owned by a stale dock instance)
         if not self._bus.isConnected():
             raise RuntimeError("Session bus not connected")
 

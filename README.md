@@ -17,12 +17,19 @@ A macOS-style dock panel for Linux.
 ## Quick Start
 
 ```bash
+# Clone the repository
+git clone https://github.com/apapamarkou/linxdock.git
+cd linxdock
+
 # Run the dock
 make run
 
 # Or directly
 python -m src.linxdock.main
 ```
+
+Repository: <https://github.com/apapamarkou/linxdock>
+Issue tracker: <https://github.com/apapamarkou/linxdock/issues>
 
 ## Troubleshooting
 

@@ -970,7 +970,7 @@ The zoom effect uses a **Gaussian distribution** to create smooth, natural-looki
 ```python
 import math
 
-def calculate_zoom_scale(
+def compute_zoom_scale(
     cursor_x: float,      # Cursor X position in dock coordinates
     icon_center_x: float, # Icon center X position in dock coordinates
     icon_spacing: float,  # Distance between icon centers
@@ -1035,7 +1035,7 @@ class DockBar(QWidget):
         # Update zoom for all pinned icons
         for icon in self.pinned_icons:
             icon_center_x = icon.geometry().center().x()
-            scale = calculate_zoom_scale(
+            scale = compute_zoom_scale(
                 cursor_x,
                 icon_center_x,
                 self.config.icon_size + self.config.appearance.icon_spacing,

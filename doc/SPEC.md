@@ -20,14 +20,14 @@ auto_hide = false            # boolean
 auto_hide_delay_ms = 300     # 0-5000 milliseconds
 transparency = 0.85          # 0.0-1.0 (0=invisible, 1=opaque)
 zoom_enabled = true          # boolean
-zoom_factor = 1.5            # 1.0-2.5 (multiplier)
+zoom_factor = 1.5            # 1.25-1.75 (multiplier)
 zoom_range = 3               # 1-5 (number of icons affected)
 show_labels = false          # boolean
 label_font_size = 11         # 8-24 pixels
 
 [dock.appearance]
 background_color = "#1e1e2e" # hex color string
-border_radius = 16           # 0-32 pixels
+border_radius = 16           # 5-50 pixels
 padding = 8                  # 0-32 pixels
 icon_spacing = 6             # 0-20 pixels
 
@@ -114,7 +114,7 @@ class DockConfig:
     # Visual effects
     transparency: float = 0.85       # 0.0-1.0
     zoom_enabled: bool = True
-    zoom_factor: float = 1.5         # 1.0-2.5
+    zoom_factor: float = 1.5         # 1.25-1.75
     zoom_range: int = 3              # 1-5
     
     # Labels
@@ -553,7 +553,7 @@ class AppIcon(QWidget):
 - Auto-hide: checkbox
 - Auto-hide Delay: 0-5000ms (spinbox, enabled when auto-hide checked)
 - Zoom Effect: checkbox
-- Zoom Factor: 1.0-2.5 (double spinbox, enabled when zoom checked)
+- Zoom Factor: 1.25-1.75 (double spinbox, enabled when zoom checked)
 - Zoom Range: 1-5 (spinbox, enabled when zoom checked)
 - Click to Minimize: checkbox
 - Bounce on Launch: checkbox
@@ -714,9 +714,9 @@ Configuration validation constraints:
 | `icon_size` | int | 32 | 128 | - | 48 | "Icon size must be between 32 and 128 pixels." |
 | `auto_hide_delay_ms` | int | 0 | 5000 | - | 300 | "Auto-hide delay must be between 0 and 5000 milliseconds." |
 | `transparency` | float | 0.0 | 1.0 | - | 0.85 | "Transparency must be between 0.0 and 1.0." |
-| `zoom_factor` | float | 1.0 | 2.5 | - | 1.5 | "Zoom factor must be between 1.0 and 2.5." |
+| `zoom_factor` | float | 1.25 | 1.75 | - | 1.5 | "Zoom factor must be between 1.25 and 1.75." |
 | `zoom_range` | int | 1 | 5 | - | 3 | "Zoom range must be between 1 and 5." |
-| `border_radius` | int | 0 | 32 | - | 16 | "Border radius must be between 0 and 32 pixels." |
+| `border_radius` | int | 5 | 50 | - | 16 | "Border radius must be between 5 and 50 pixels." |
 | `icon_spacing` | int | 0 | 20 | - | 6 | "Icon spacing must be between 0 and 20 pixels." |
 | `label_font_size` | int | 8 | 24 | - | 11 | "Label font size must be between 8 and 24 pixels." |
 | `padding` | int | 0 | 32 | - | 8 | "Padding must be between 0 and 32 pixels." |

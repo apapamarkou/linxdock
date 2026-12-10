@@ -38,7 +38,7 @@ class WindowInfo:
 class TaskManager(QThread):
     """Background thread to detect running windows."""
 
-    running_apps_changed = pyqtSignal(dict)  # desktop_path -> [window_ids]
+    running_apps_changed = pyqtSignal(dict)  # desktop_path -> [(window_id, title)]
 
     def __init__(self, parent=None):
         super().__init__(parent)

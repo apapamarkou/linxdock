@@ -5,7 +5,12 @@ from unittest.mock import MagicMock
 import pytest
 from PyQt6.QtCore import QObject
 
-from linxdock.dbus_adapter import DockDBusAdapter
+from linxdock.dbus_adapter import (
+    DBUS_INTERFACE,
+    DBUS_OBJECT_PATH,
+    DBUS_SERVICE_NAME,
+    DockDBusAdapter,
+)
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -90,9 +95,9 @@ def _make_quit_message(token=None):
     from PyQt6.QtDBus import QDBusMessage
 
     message = QDBusMessage.createMethodCall(
-        "io.github.linxdock",
-        "/io/github/linxdock",
-        "io.github.linxdock.Dock1",
+        DBUS_SERVICE_NAME,
+        DBUS_OBJECT_PATH,
+        DBUS_INTERFACE,
         "Quit",
     )
     if token is not None:

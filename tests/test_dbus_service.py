@@ -125,9 +125,9 @@ class TestMethodCallable:
 
         # Build a minimal no-op method call message
         message = QDBusMessage.createMethodCall(
-            "io.github.linxdock",
-            "/io/github/linxdock",
-            "io.github.linxdock.Dock1",
+            DBUS_SERVICE_NAME,
+            DBUS_OBJECT_PATH,
+            DBUS_INTERFACE,
             "UpdateRunningApps",
         )
         adapter.UpdateRunningApps(message)

@@ -35,7 +35,7 @@ import tomli_w  # For writing TOML
 class AppearanceConfig:
     """Visual appearance settings for the dock."""
     background_color: str = "#1e1e2e"  # Hex color: #RRGGBB
-    border_radius: int = 16            # 0-32 pixels
+    border_radius: int = 16            # 5-50 pixels
     padding: int = 8                   # 0-32 pixels (internal dock padding)
     icon_spacing: int = 6              # 0-20 pixels (space between icons)
 
@@ -59,7 +59,7 @@ class DockConfig:
     # ========== Visual Effects ==========
     transparency: float = 0.85         # 0.0-1.0 (0=invisible, 1=opaque)
     zoom_enabled: bool = True          # Enable hover zoom effect
-    zoom_factor: float = 1.5           # 1.0-2.5 (magnification multiplier)
+    zoom_factor: float = 1.5           # 1.25-1.75 (magnification multiplier)
     zoom_range: int = 3                # 1-5 (number of icons affected)
     
     # ========== Labels ==========
@@ -232,8 +232,8 @@ def validate_config(config: DockConfig) -> tuple[bool, list[str]]:
         errors.append(f"Transparency {config.transparency} out of range. Must be 0.0-1.0.")
     
     # Zoom factor
-    if not (1.0 <= config.zoom_factor <= 2.5):
-        errors.append(f"Zoom factor {config.zoom_factor} out of range. Must be 1.0-2.5.")
+    if not (1.25 <= config.zoom_factor <= 1.75):
+        errors.append(f"Zoom factor {config.zoom_factor} out of range. Must be 1.25-1.75.")
     
     # Zoom range
     if not (1 <= config.zoom_range <= 5):
@@ -244,8 +244,8 @@ def validate_config(config: DockConfig) -> tuple[bool, list[str]]:
         errors.append(f"Label font size {config.label_font_size} out of range. Must be 8-24.")
     
     # Border radius
-    if not (0 <= config.appearance.border_radius <= 32):
-        errors.append(f"Border radius {config.appearance.border_radius} out of range. Must be 0-32.")
+    if not (5 <= config.appearance.border_radius <= 50):
+        errors.append(f"Border radius {config.appearance.border_radius} out of range. Must be 5-50.")
     
     # Icon spacing
     if not (0 <= config.appearance.icon_spacing <= 20):
@@ -541,7 +541,7 @@ class AppearanceTab(QWidget):
         
         # Border Radius
         self.border_radius_spinbox = QSpinBox()
-        self.border_radius_spinbox.setRange(0, 32)
+        self.border_radius_spinbox.setRange(5, 50)
         self.border_radius_spinbox.setSuffix(" px")
         layout.addRow("Border Radius:", self.border_radius_spinbox)
         
@@ -619,7 +619,7 @@ class BehaviorTab(QWidget):
         
         # Zoom Factor (enabled only when zoom checked)
         self.zoom_factor_spinbox = QDoubleSpinBox()
-        self.zoom_factor_spinbox.setRange(1.0, 2.5)
+        self.zoom_factor_spinbox.setRange(1.25, 1.75)
         self.zoom_factor_spinbox.setSingleStep(0.1)
         self.zoom_factor_spinbox.setDecimals(1)
         layout.addRow("Zoom Factor:", self.zoom_factor_spinbox)
@@ -837,7 +837,7 @@ Complete validation table:
 | `auto_hide_delay_ms` | int | 0 | 5000 | — | 300 | "Auto-hide delay must be between 0 and 5000 milliseconds." |
 | `transparency` | float | 0.0 | 1.0 | — | 0.85 | "Transparency must be between 0.0 and 1.0." |
 | `zoom_enabled` | bool | — | — | true, false | true | — |
-| `zoom_factor` | float | 1.0 | 2.5 | — | 1.5 | "Zoom factor must be between 1.0 and 2.5." |
+| `zoom_factor` | float | 1.25 | 1.75 | — | 1.5 | "Zoom factor must be between 1.25 and 1.75." |
 | `zoom_range` | int | 1 | 5 | — | 3 | "Zoom range must be between 1 and 5." |
 | `show_labels` | bool | — | — | true, false | false | — |
 | `label_font_size` | int | 8 | 24 | — | 11 | "Label font size must be between 8 and 24 pixels." |
@@ -846,7 +846,7 @@ Complete validation table:
 | `bounce_on_launch` | bool | — | — | true, false | true | — |
 | `bounce_on_notify` | bool | — | — | true, false | true | — |
 | `appearance.background_color` | str | — | — | Valid hex: #RRGGBB | "#1e1e2e" | "Invalid hex color format. Use #RRGGBB." |
-| `appearance.border_radius` | int | 0 | 32 | — | 16 | "Border radius must be between 0 and 32 pixels." |
+| `appearance.border_radius` | int | 5 | 50 | — | 16 | "Border radius must be between 5 and 50 pixels." |
 | `appearance.padding` | int | 0 | 32 | — | 8 | "Padding must be between 0 and 32 pixels." |
 | `appearance.icon_spacing` | int | 0 | 20 | — | 6 | "Icon spacing must be between 0 and 20 pixels." |
 | `multi_monitor` | str | — | — | "all", "primary", "monitor-N" | "all" | "Invalid multi_monitor value." |

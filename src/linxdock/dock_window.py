@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from .config import DockConfig
 from .dbus_adapter import register_dbus_adapter
 from .dock_bar import DockBar
+from .dock_bar_state import RunningAppsMap
 from .layer_shell import apply_layer_shell
 from .task_manager import TaskManager
 
@@ -271,7 +272,7 @@ class DockWindow(QWidget):
         except (OSError, subprocess.SubprocessError) as e:
             logger.debug(f"strut failed: {e}")
 
-    def _on_running_apps_changed(self, apps):
+    def _on_running_apps_changed(self, apps: RunningAppsMap):
         # update_running_apps handles indicators and bounce-on-launch
         self.dock_bar.update_running_apps(apps)
         # Input region must be refreshed whenever the panel width changes

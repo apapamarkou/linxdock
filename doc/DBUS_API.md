@@ -6,9 +6,9 @@ This document describes the complete D-Bus interface for linxdock, including met
 
 linxdock exposes a D-Bus service for inter-process communication, allowing other applications (like linxpad) and scripts to interact with the dock programmatically.
 
-**Service Name:** `com.example.linxdock`  
-**Object Path:** `/com/example/linxdock/Dock1`  
-**Interface:** `com.example.linxdock.Dock1`  
+**Service Name:** `io.github.linxdock`  
+**Object Path:** `/io/github/linxdock`  
+**Interface:** `io.github.linxdock.Dock1`  
 **Bus:** Session bus
 
 ## Interface Definition (XML)
@@ -19,7 +19,7 @@ Complete D-Bus introspection XML:
 <!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
 <node>
-  <interface name="com.example.linxdock.Dock1">
+  <interface name="io.github.linxdock.Dock1">
     
     <!-- Methods -->
     <method name="PinApp">
@@ -102,8 +102,8 @@ Pin an application to the dock.
 import dbus
 
 bus = dbus.SessionBus()
-dock = bus.get_object('com.example.linxdock', '/com/example/linxdock/Dock1')
-iface = dbus.Interface(dock, 'com.example.linxdock.Dock1')
+dock = bus.get_object('io.github.linxdock', '/io/github/linxdock')
+iface = dbus.Interface(dock, 'io.github.linxdock.Dock1')
 
 success = iface.PinApp('/usr/share/applications/firefox.desktop')
 print(f"Pinned: {success}")
@@ -329,9 +329,9 @@ def app_pinned_handler(desktop_path):
 bus.add_signal_receiver(
     app_pinned_handler,
     signal_name='AppPinned',
-    dbus_interface='com.example.linxdock.Dock1',
-    bus_name='com.example.linxdock',
-    path='/com/example/linxdock/Dock1'
+    dbus_interface='io.github.linxdock.Dock1',
+    bus_name='io.github.linxdock',
+    path='/io/github/linxdock'
 )
 
 loop = GLib.MainLoop()
@@ -368,9 +368,9 @@ def dock_ready_handler():
 bus.add_signal_receiver(
     dock_ready_handler,
     signal_name='DockReady',
-    dbus_interface='com.example.linxdock.Dock1',
-    bus_name='com.example.linxdock',
-    path='/com/example/linxdock/Dock1'
+    dbus_interface='io.github.linxdock.Dock1',
+    bus_name='io.github.linxdock',
+    path='/io/github/linxdock'
 )
 ```
 
@@ -379,17 +379,17 @@ bus.add_signal_receiver(
 Complete implementation using PyQt6's QtDBus module:
 
 ```python
-# /home/user/Projects/linxdock/src/linxdock/dbus_service.py
+# dbus_adapter.py (QtDBus)
 
 from PyQt6.QtDBus import QDBusConnection, QDBusAbstractAdaptor, QDBusMessage
 from PyQt6.QtCore import pyqtSlot, pyqtSignal, QObject
 import logging
 
-class DockDBusAdaptor(QDBusAbstractAdaptor):
+class DockDBusAdapter(QDBusAbstractAdaptor):
     """D-Bus adaptor for linxdock Dock interface."""
     
     # D-Bus interface name
-    Q_CLASSINFO("D-Bus Interface", "com.example.linxdock.Dock1")
+    Q_CLASSINFO("D-Bus Interface", "io.github.linxdock.Dock1")
     
     # Signals
     AppPinned = pyqtSignal(str)
@@ -481,7 +481,7 @@ def register_dbus_service(dock_window) -> bool:
         return False
     
     # Register service name
-    if not bus.registerService("com.example.linxdock"):
+    if not bus.registerService("io.github.linxdock"):
         error = bus.lastError()
         logging.error(f"Cannot register D-Bus service: {error.name()}: {error.message()}")
         return False
@@ -490,12 +490,12 @@ def register_dbus_service(dock_window) -> bool:
     adaptor = DockDBusAdaptor(dock_window)
     
     # Register object path
-    if not bus.registerObject("/com/example/linxdock/Dock1", dock_window):
+    if not bus.registerObject("/io/github/linxdock", dock_window):
         error = bus.lastError()
         logging.error(f"Cannot register D-Bus object: {error.name()}: {error.message()}")
         return False
     
-    logging.info("D-Bus service registered successfully: com.example.linxdock")
+    logging.info("D-Bus service registered successfully: io.github.linxdock")
     
     # Emit ready signal
     adaptor.DockReady.emit()
@@ -524,9 +524,9 @@ def main():
     
     try:
         # Get linxdock proxy object
-        dock_obj = bus.get_object('com.example.linxdock', 
-                                   '/com/example/linxdock/Dock1')
-        dock = dbus.Interface(dock_obj, 'com.example.linxdock.Dock1')
+        dock_obj = bus.get_object('io.github.linxdock', 
+                                   '/io/github/linxdock')
+        dock = dbus.Interface(dock_obj, 'io.github.linxdock.Dock1')
         
         # Pin an app
         success = dock.PinApp('/usr/share/applications/firefox.desktop')
@@ -649,56 +649,56 @@ Test D-Bus API from the terminal using `gdbus`:
 ```bash
 # Pin an app
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.PinApp \
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.PinApp \
   '/usr/share/applications/firefox.desktop'
 # Output: (true,)
 
 # Unpin an app
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.UnpinApp \
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.UnpinApp \
   '/usr/share/applications/firefox.desktop'
 # Output: (true,)
 
 # Get pinned apps
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.GetPinnedApps
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.GetPinnedApps
 # Output: (['/usr/share/applications/firefox.desktop', '/usr/share/applications/code.desktop'],)
 
 # Set badge
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.SetBadge \
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.SetBadge \
   '/usr/share/applications/thunderbird.desktop' 5
 # Output: ()
 
 # Set progress
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.SetProgress \
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.SetProgress \
   '/usr/share/applications/transmission.desktop' 0.75
 # Output: ()
 
 # Bounce app
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.BounceApp \
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.BounceApp \
   '/usr/share/applications/slack.desktop'
 # Output: ()
 
 # Quit linxdock
 gdbus call --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1 \
-  --method com.example.linxdock.Dock1.Quit
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock \
+  --method io.github.linxdock.Dock1.Quit
 # Output: ()
 ```
 
@@ -707,13 +707,13 @@ gdbus call --session \
 ```bash
 # Monitor all signals from linxdock
 gdbus monitor --session \
-  --dest com.example.linxdock
+  --dest io.github.linxdock
 
 # Output (when app is pinned):
-# /com/example/linxdock/Dock1: com.example.linxdock.Dock1.AppPinned ('/usr/share/applications/firefox.desktop',)
+# /io/github/linxdock: io.github.linxdock.Dock1.AppPinned ('/usr/share/applications/firefox.desktop',)
 
 # Output (when dock is ready):
-# /com/example/linxdock/Dock1: com.example.linxdock.Dock1.DockReady ()
+# /io/github/linxdock: io.github.linxdock.Dock1.DockReady ()
 ```
 
 ### Introspect Interface
@@ -721,8 +721,8 @@ gdbus monitor --session \
 ```bash
 # Get interface XML
 gdbus introspect --session \
-  --dest com.example.linxdock \
-  --object-path /com/example/linxdock/Dock1
+  --dest io.github.linxdock \
+  --object-path /io/github/linxdock
 
 # Output: (shows complete XML definition)
 ```
@@ -744,7 +744,7 @@ linxdock can listen for Unity LauncherEntry signals to receive badge and progres
 ### linxdock Implementation
 
 ```python
-# In linxdock/src/linxdock/dbus_service.py
+# In dbus_adapter.py (QtDBus)
 
 def setup_unity_launcher_listener(dock_bar):
     """Listen for Unity LauncherEntry Update signals."""
@@ -814,8 +814,8 @@ import dbus
 
 try:
     bus = dbus.SessionBus()
-    dock = bus.get_object('com.example.linxdock', '/com/example/linxdock/Dock1')
-    iface = dbus.Interface(dock, 'com.example.linxdock.Dock1')
+    dock = bus.get_object('io.github.linxdock', '/io/github/linxdock')
+    iface = dbus.Interface(dock, 'io.github.linxdock.Dock1')
     
     success = iface.PinApp('/invalid/path.desktop')
     if not success:

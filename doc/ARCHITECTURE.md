@@ -221,7 +221,7 @@ Each module has a single, well-defined responsibility:
 - `reorder_icon(from_index: int, to_index: int)`: Animate and reorder
 - `handle_app_drop(event: QDropEvent)`: Accept drops from linxpad
 - `handle_icon_hover(x: int, y: int)`: Update zoom for all icons
-- `update_running_apps(apps: dict[str, list[int]])`: Sync running section
+- `update_running_apps(apps: dict[str, list[tuple[int | str, str]]])`: Sync running section
 - `pin_app(desktop_path: str)`: Add to pinned section, save config
 - `unpin_app(desktop_path: str)`: Move to running section or remove
 
@@ -373,11 +373,11 @@ Each module has a single, well-defined responsibility:
 **Validation Rules:**
 - `icon_size`: 32 ≤ size ≤ 128
 - `transparency`: 0.0 ≤ value ≤ 1.0
-- `zoom_factor`: 1.0 ≤ factor ≤ 2.5
+- `zoom_factor`: 1.25 ≤ factor ≤ 1.75
 - `zoom_range`: 1 ≤ range ≤ 5
 - `position`: must be "bottom", "left", or "right"
 - `auto_hide_delay_ms`: 0 ≤ delay ≤ 5000
-- `border_radius`: 0 ≤ radius ≤ 32
+- `border_radius`: 5 ≤ radius ≤ 50
 - `icon_spacing`: 0 ≤ spacing ≤ 20
 - `label_font_size`: 8 ≤ size ≤ 24
 
@@ -440,10 +440,10 @@ class AppEntry:
 
 ### Integration Modules
 
-#### `/home/user/Projects/linxdock/src/linxdock/dbus_service.py`
+#### `dbus_adapter.py (QtDBus)`
 **Responsibility:** D-Bus service registration and method handlers  
 **Classes:**
-- `DockDBusService(QObject)`: D-Bus interface implementation
+- `DockDBusAdapter(QDBusAbstractAdaptor)`: D-Bus interface implementation (registered on the session bus; hosted by an internal `_DBusHost` QObject)
 
 **Methods (exposed via D-Bus):**
 - `PinApp(desktop_path: str) -> str`  ("ok" / "error: <reason>")
@@ -526,26 +526,24 @@ class WindowInfo:
 
 ## Signal/Slot Map
 
-Comprehensive list of all inter-component signals and their handlers:
+Inter-component signals in the actual codebase:
 
 | Source Class | Signal | Slot Class | Slot Method | Description |
 |--------------|--------|------------|-------------|-------------|
-| **TaskManager** | `running_apps_changed(dict)` | DockBar | `update_running_apps()` | Update running section |
-| **TaskManager** | `window_minimized(int)` | DockBar | `handle_window_minimized()` | Trigger minimize animation |
-| **TaskManager** | `window_activated(int)` | DockBar | `handle_window_activated()` | Update active indicator |
-| **AppIcon** | `clicked()` | AppIcon | `launch_app()` | Launch or raise window |
-| **AppIcon** | `pin_toggled(str)` | DockBar | `handle_pin_toggle()` | Move icon between sections |
-| **AppIcon** | `drag_started(AppIcon)` | DockBar | `handle_icon_drag_start()` | Show drop indicators |
-| **AppIcon** | `zoom_requested(float)` | DockBar | `update_zoom_scales()` | Recalculate all icon zooms |
-| **DockBar** | `app_pinned(str)` | DockDBusService | `emit_app_pinned()` | Broadcast D-Bus signal |
-| **DockBar** | `app_unpinned(str)` | DockDBusService | `emit_app_unpinned()` | Broadcast D-Bus signal |
-| **DockBar** | `config_changed(DockConfig)` | DockWindow | `handle_config_change()` | Reload window settings |
-| **PreferencesDialog** | `config_changed(DockConfig)` | DockWindow | `apply_config()` | Apply new config |
-| **QFileSystemWatcher** | `fileChanged(str)` | ConfigManager | `reload_config()` | Auto-reload on file change |
-| **FolderIcon** | `clicked()` | FolderIcon | `open_folder()` | Show folder popup |
-| **FolderPopup** | `app_launched(str)` | FolderPopup | `close()` | Hide popup after launch |
-| **TrashIcon** | `files_dropped(list[str])` | TrashIcon | `move_to_trash()` | Move files to trash |
-| **DockWindow** | `position_changed()` | DockBar | `reposition_icons()` | Re-layout for new position |
+| **TaskManager** | `running_apps_changed(dict)` | DockWindow | `_on_running_apps_changed()` | Forwards to `DockBar.update_running_apps()` |
+| **KWinBackend** | `windows_changed(dict)` | DockWindow | `_on_running_apps_changed()` | Same path on KWin-backed sessions |
+| **PreferencesDialog** | `config_changed(DockConfig)` | context menu | `on_config_changed()` | Calls `DockBar.apply_config()` and `DockWindow.position_dock()` |
+| **QFileSystemWatcher** | `fileChanged(str)` | DockWindow | `_on_config_file_changed()` | Debounced live-reload of config.toml |
+| **OverlayPopup** | `closed()` | FolderIcon / HomeDirFolderIcon | popup cleanup lambda | Clears the `popup` reference |
+| **TrashScannerThread** | `scan_complete(bool)` | TrashIcon | `_on_scan_complete()` | Refresh trash icon state |
+| **FolderScannerThread** | `scan_complete(list)` | FolderIcon | `_on_scan_complete()` | Refresh folder fan/grid items |
+
+**Note:** Icon interactions (launch, hover zoom, pin/unpin, drag reorder) do not
+use Qt signals. `AppIcon` calls its parent `DockBar` directly
+(`handle_icon_hover()`, `handle_icon_leave()`, `unpin_app()`), zoom is applied
+via `DockBar._apply_zoom()` on mouse-move events, and pinning/reordering uses
+Qt drag-and-drop with the custom `application/x-linxdock-pin` and
+`application/x-linxdock-reorder` MIME types.
 
 ## Threading Model
 
@@ -582,7 +580,7 @@ Comprehensive list of all inter-component signals and their handlers:
 
 ### Application State
 - **Pinned apps:** List of .desktop paths in config.pinned_apps
-- **Running apps:** Dict[str, list[int]] (desktop_path → window IDs) in DockBar
+- **Running apps:** Dict[str, list[tuple[int | str, str]]] (desktop_path → (window ID, title) tuples) in DockBar
 - **Badge counts:** Dict[str, int] stored in AppIcon instances
 - **Progress values:** Dict[str, float] stored in AppIcon instances
 
@@ -762,9 +760,7 @@ Add to config.pinned_apps
     ↓
 save_config()
     ↓
-Emit app_pinned signal
-    ↓
-DockDBusService.AppPinned D-Bus signal
+Emit AppPinned D-Bus signal (via DockDBusAdapter)
 ```
 
 ### Config Change Flow
@@ -820,7 +816,7 @@ For each AppIcon in layout:
     ↓
     icon_center_x = icon.geometry().center().x()
     ↓
-    scale = zoom_scale(cursor_x, icon_center_x, ...)
+    scale = compute_zoom_scale(cursor_x, icon_center_x, ...)
     ↓
     AppIcon.set_zoom_scale(scale)
     ↓

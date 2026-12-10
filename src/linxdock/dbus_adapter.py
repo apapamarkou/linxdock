@@ -441,6 +441,7 @@ if HAS_QTDBUS:
                     if isinstance(path, str)
                 }
                 self._dock_bar.update_running_apps(converted)
+
             except (
                 OSError,
                 ValueError,

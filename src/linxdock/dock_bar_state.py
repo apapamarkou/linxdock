@@ -14,6 +14,14 @@ from .desktop_entry import parse_desktop_file
 
 logger = logging.getLogger(__name__)
 
+# A single running window: (window_id, window_title).  The window ID is an
+# X11 window id (int) when TaskManager is the source, and a KWin internal
+# UUID string when KWinBackend (Wayland) is the source.
+WindowEntry = tuple[int | str, str]
+
+# Mapping of desktop file path -> running windows of that application.
+RunningAppsMap = dict[str, list[WindowEntry]]
+
 
 class RunningAppsState:
     """Mixin that tracks unpinned running applications for DockBar.
@@ -37,7 +45,7 @@ class RunningAppsState:
         self.running_icons: list = []
 
         # Cache for the last known running-app dict (restored after _rebuild).
-        self._last_running: dict = {}
+        self._last_running: RunningAppsMap = {}
 
         # First update reflects apps already running before the dock started –
         # they should not trigger the bounce animation.
@@ -45,7 +53,7 @@ class RunningAppsState:
 
     # ------------------------------------------------------------------ #
 
-    def update_running_apps(self, apps: dict[str, list[int]]) -> None:
+    def update_running_apps(self, apps: RunningAppsMap) -> None:
         """Reconcile running-app state against *apps*.
 
         Parameters
@@ -53,6 +61,7 @@ class RunningAppsState:
         apps:
             Mapping of ``desktop_path`` → list of ``(window_id, title)``
             tuples for every window belonging to that application.
+            ``window_id`` is an int on X11 and a string UUID on Wayland.
         """
         self._last_running = apps.copy()
 
@@ -131,10 +140,10 @@ class RunningAppsState:
         """Return whether *desktop_path* appears in the last running-apps snapshot."""
         return desktop_path in self._last_running
 
-    def get_window_ids(self, desktop_path: str) -> list[int]:
+    def get_window_ids(self, desktop_path: str) -> list[int | str]:
         """Return window IDs for *desktop_path* from the last snapshot, or []."""
         return [wid for wid, _ in self._last_running.get(desktop_path, [])]
 
-    def get_last_running_snapshot(self) -> dict:
+    def get_last_running_snapshot(self) -> RunningAppsMap:
         """Return a copy of the last running-apps dict."""
         return self._last_running.copy()

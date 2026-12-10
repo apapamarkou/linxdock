@@ -25,7 +25,7 @@ All classes needed are present: `QDBusAbstractAdaptor`, `QDBusConnection`,
 from PyQt6 import QtDBus
 from PyQt6.QtCore import QObject, pyqtClassInfo, pyqtSignal, pyqtSlot
 
-IFACE = "com.example.linxdock.Dock1"
+IFACE = "io.github.linxdock.Dock1"
 
 @pyqtClassInfo("D-Bus Interface", IFACE)   # <-- sets the interface name in introspection XML
 class DockAdaptor(QtDBus.QDBusAbstractAdaptor):
@@ -98,13 +98,13 @@ adaptor = DockAdaptor(parent)
 conn = QtDBus.QDBusConnection.sessionBus()
 
 # 4. Claim the well-known name
-ok = conn.registerService("com.example.linxdock")
+ok = conn.registerService("io.github.linxdock")
 # Returns True even if the name is already owned (Qt queues the request).
 # Check conn.lastError() on failure.
 
 # 5. Register the object under a path, exporting adaptors
 ok = conn.registerObject(
-    "/com/example/linxdock/Dock",
+    "/io/github/linxdock/Dock",
     parent,
     QtDBus.QDBusConnection.RegisterOption.ExportAdaptors,
 )
@@ -205,9 +205,9 @@ remain unchanged; only the service layer is replaced.
 from PyQt6 import QtDBus
 from PyQt6.QtCore import QObject, pyqtClassInfo, pyqtSignal, pyqtSlot
 
-BUS_NAME     = "com.example.linxdock"
-OBJECT_PATH  = "/com/example/linxdock/Dock"
-IFACE        = "com.example.linxdock.Dock1"
+BUS_NAME     = "io.github.linxdock"
+OBJECT_PATH  = "/io/github/linxdock/Dock"
+IFACE        = "io.github.linxdock.Dock1"
 
 
 @pyqtClassInfo("D-Bus Interface", IFACE)

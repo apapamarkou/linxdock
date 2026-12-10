@@ -46,7 +46,7 @@ linxdock is a macOS-style dock for KDE Plasma 6 on Wayland. It's about 7,000 lin
 
 - `dock_bar.py` (1,716 lines) and `folder_icon.py` (1,920 lines, 17 classes) are too big. `from .config import save_config` is repeated inside about 11 methods. A single `_persist()` helper would remove that.
 - `main.py` calls `importlib.metadata.version("linxdock")`. This raises if the app is run from source without `pip install -e`, but `make run` and the docs suggest running it that way.
-- Naming is inconsistent. KWin uses `com.example.linxdock`, the D-Bus API uses `io.github.linxdock`, and the README still points at `github.com/yourusername`. `update_running_apps` is typed `dict[str, list[int]]`, but it actually receives lists of `(id, title)` tuples.
+- Naming is inconsistent. KWin used `com.example.linxdock` (now standardised to `io.github.linxdock`), and the README still points at `github.com/yourusername`. `update_running_apps` is typed `dict[str, list[int]]`, but it actually receives lists of `(id, title)` tuples.
 - The type hints and logging are generally good. The broad `except` clauses are narrow and deliberate, which is good.
 
 ## Tests

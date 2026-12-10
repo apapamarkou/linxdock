@@ -383,10 +383,10 @@ optional = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/example/linxdock"
-Documentation = "https://github.com/example/linxdock/blob/main/README.md"
-Repository = "https://github.com/example/linxdock.git"
-Issues = "https://github.com/example/linxdock/issues"
+Homepage = "https://github.com/apapamarkou/linxdock"
+Documentation = "https://github.com/apapamarkou/linxdock/blob/main/README.md"
+Repository = "https://github.com/apapamarkou/linxdock.git"
+Issues = "https://github.com/apapamarkou/linxdock/issues"
 
 [project.scripts]
 linxdock = "linxdock.main:main"
