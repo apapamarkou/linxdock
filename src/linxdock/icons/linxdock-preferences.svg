@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7B6CF0"/>
+      <stop offset="100%" stop-color="#4A3DB8"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS-style rounded square background -->
+  <rect x="0" y="0" width="512" height="512" rx="110" ry="110" fill="url(#bg)"/>
+  <!-- Slider track 1 -->
+  <rect x="96" y="168" width="320" height="12" rx="6" ry="6" fill="rgba(255,255,255,0.4)"/>
+  <!-- Slider handle 1 -->
+  <circle cx="200" cy="174" r="22" fill="white"/>
+  <!-- Slider track 2 -->
+  <rect x="96" y="250" width="320" height="12" rx="6" ry="6" fill="rgba(255,255,255,0.4)"/>
+  <!-- Slider handle 2 -->
+  <circle cx="310" cy="256" r="22" fill="white"/>
+  <!-- Slider track 3 -->
+  <rect x="96" y="332" width="320" height="12" rx="6" ry="6" fill="rgba(255,255,255,0.4)"/>
+  <!-- Slider handle 3 -->
+  <circle cx="160" cy="338" r="22" fill="white"/>
+</svg>

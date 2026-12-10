@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LinxDock Preferences
+Comment=Configure LinxDock
+Exec=linxdock-preferences
+Icon=linxdock-preferences
+Categories=Settings;
+Terminal=false
+StartupNotify=false
+StartupWMClass=linxdock-preferences
+Keywords=dock;settings;preferences;configuration;

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LinxDock
+Comment=A dock for Linux
+Exec=linxdock
+Icon=linxdock
+Categories=Utility;
+Terminal=false
+StartupNotify=false
+StartupWMClass=linxdock
+Keywords=dock;taskbar;launcher;
