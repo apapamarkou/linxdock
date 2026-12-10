@@ -92,11 +92,7 @@ def compute_layout(
 
     # Inject closing previous ghost slot first (animated transition).
     prev_w = int(ghost_prev_slot_width)
-    if (
-        prev_w > 0
-        and ghost_prev_index >= 0
-        and ghost_prev_index != ghost_index
-    ):
+    if prev_w > 0 and ghost_prev_index >= 0 and ghost_prev_index != ghost_index:
         insert_at = _find_insert_at(ghost_prev_index)
         slot_widths.insert(insert_at, prev_w)
         real_slot_map.insert(insert_at, -1)
@@ -179,11 +175,7 @@ def compute_layout_vertical(
 
     # Inject closing previous ghost slot
     prev_h = int(ghost_prev_slot_width)
-    if (
-        prev_h > 0
-        and ghost_prev_index >= 0
-        and ghost_prev_index != ghost_index
-    ):
+    if prev_h > 0 and ghost_prev_index >= 0 and ghost_prev_index != ghost_index:
         insert_at = _find_insert_at(ghost_prev_index)
         slot_heights.insert(insert_at, prev_h)
         real_slot_map.insert(insert_at, -1)

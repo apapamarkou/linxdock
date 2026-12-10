@@ -142,9 +142,7 @@ def paint_dock_bar(
             f.setPixelSize(9)
             f.setBold(True)
             painter.setFont(f)
-            painter.drawText(
-                bx - 9, by - 9, 18, 18, Qt.AlignmentFlag.AlignCenter, txt
-            )
+            painter.drawText(bx - 9, by - 9, 18, 18, Qt.AlignmentFlag.AlignCenter, txt)
 
     # ---- Poof overlay ----
     for i, icon in enumerate(slots):

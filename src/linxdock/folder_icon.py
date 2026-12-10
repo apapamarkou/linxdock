@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+from typing import ClassVar
 
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
 from PyQt6.QtGui import QIcon
@@ -71,7 +72,9 @@ class FolderIcon(QWidget):
         dock_bar = self._dock_bar()
         if dock_bar is None:
             return
-        exclude = {p for paths in dock_bar.config.pinned_folders.values() for p in paths}
+        exclude = {
+            p for paths in dock_bar.config.pinned_folders.values() for p in paths
+        }
 
         def _apply(path):
             if not path:
@@ -82,7 +85,9 @@ class FolderIcon(QWidget):
 
         if layer_shell_active():
             import json
+
             from .dialog_runner import spawn_dialog
+
             spawn_dialog("appchooser", [json.dumps(sorted(exclude))], on_result=_apply)
         else:
             _apply(choose_application(self.window(), exclude))
@@ -168,9 +173,17 @@ class FolderIcon(QWidget):
                 _show_overlay_menu(items, anchor, self, dock_window=dock_window)
             else:
                 menu = QMenu(self)
-                menu.addAction(QIcon.fromTheme("folder-open"), "Open Folder", self.show_popup)
-                menu.addAction(QIcon.fromTheme("list-add"), "Add App to Folder...", self._add_app_to_folder)
-                menu.addAction(QIcon.fromTheme("list-remove"), "Remove Folder", self._remove_folder)
+                menu.addAction(
+                    QIcon.fromTheme("folder-open"), "Open Folder", self.show_popup
+                )
+                menu.addAction(
+                    QIcon.fromTheme("list-add"),
+                    "Add App to Folder...",
+                    self._add_app_to_folder,
+                )
+                menu.addAction(
+                    QIcon.fromTheme("list-remove"), "Remove Folder", self._remove_folder
+                )
                 menu.exec(event.globalPosition().toPoint())
         else:
             super().mouseReleaseEvent(event)
@@ -203,7 +216,11 @@ class FolderIcon(QWidget):
                 self.mapTo(dock_window, self.rect().center())
             )
             self.popup = OverlayPopup(
-                content, anchor, self.screen(), placement="above", dock_window=dock_window
+                content,
+                anchor,
+                self.screen(),
+                placement="above",
+                dock_window=dock_window,
             )
             self.popup.closed.connect(lambda: setattr(self, "popup", None))
             _animate_popup_show(content)
@@ -237,7 +254,7 @@ class HomeDirFolderIcon(QWidget):
     or remove the folder from the dock.
     """
 
-    _ICON_MAP = {
+    _ICON_MAP: ClassVar[dict[str, str]] = {
         "downloads": "folder-download",
         "documents": "folder-documents",
         "music": "folder-music",
@@ -321,6 +338,7 @@ class HomeDirFolderIcon(QWidget):
         if db is not None:
             db.config.home_folder_views[self.folder_path] = vtype
             from .config import save_config
+
             save_config(db.config)
         if self.popup and self.popup.isVisible():
             self.close_popup()
@@ -354,7 +372,9 @@ class HomeDirFolderIcon(QWidget):
         from .overlay_popup import OverlayPopup
 
         dock_window = self.window()
-        is_fan = self.view_type == "fan_stack" and hasattr(content, "_fan_icon_right_offset")
+        is_fan = self.view_type == "fan_stack" and hasattr(
+            content, "_fan_icon_right_offset"
+        )
         if is_fan:
             anchor = dock_window.local_to_screen(
                 self.mapTo(dock_window, QPoint(self.width(), self.rect().center().y()))
@@ -377,13 +397,17 @@ class HomeDirFolderIcon(QWidget):
         self.popup.closed.connect(_on_closed)
         _animate_popup_show(content)
         self._set_open_state(True)
-        logger.info(f"overlay popup: home folder '{self.folder_path}' ({self.view_type})")
+        logger.info(
+            f"overlay popup: home folder '{self.folder_path}' ({self.view_type})"
+        )
 
     def _show_popup_native(self, content):
         self.popup = content
         icon_global = self.mapToGlobal(QPoint(0, 0))
         content.adjustSize()
-        is_fan = self.view_type == "fan_stack" and hasattr(content, "_fan_icon_right_offset")
+        is_fan = self.view_type == "fan_stack" and hasattr(
+            content, "_fan_icon_right_offset"
+        )
         if is_fan:
             px = (icon_global.x() + self.width()) - content._fan_icon_right_offset
         else:
@@ -395,7 +419,9 @@ class HomeDirFolderIcon(QWidget):
         content.show()
         _animate_popup_show(content)
         self._set_open_state(True)
-        logger.info(f"native popup: home folder '{self.folder_path}' ({self.view_type})")
+        logger.info(
+            f"native popup: home folder '{self.folder_path}' ({self.view_type})"
+        )
 
     def close_popup(self):
         if not self.popup:
@@ -466,7 +492,11 @@ class HomeDirFolderIcon(QWidget):
             _SEP,
             ("View: Grid", lambda: self._set_view("grid"), self.view_type != "grid"),
             ("View: List", lambda: self._set_view("list"), self.view_type != "list"),
-            ("View: Fan Stack", lambda: self._set_view("fan_stack"), self.view_type != "fan_stack"),
+            (
+                "View: Fan Stack",
+                lambda: self._set_view("fan_stack"),
+                self.view_type != "fan_stack",
+            ),
             _SEP,
             ("Remove from Dock", self._remove_self, True),
         ]

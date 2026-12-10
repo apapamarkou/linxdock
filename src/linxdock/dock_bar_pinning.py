@@ -6,7 +6,7 @@ All public methods on DockBar that modify pinned items live here.
 
 import logging
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QParallelAnimationGroup
+from PyQt6.QtCore import QEasingCurve, QParallelAnimationGroup, QPropertyAnimation
 
 logger = logging.getLogger(__name__)
 

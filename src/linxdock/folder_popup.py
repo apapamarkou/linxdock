@@ -130,7 +130,6 @@ def _drag_file_from_overlay(
     fires or via a short single-shot timer.  This unblocks the drop target
     (file manager, etc.) without invalidating the drag session at startup.
     """
-    from PyQt6.QtCore import QTimer
 
     from .overlay_popup import OverlayPopup
 
@@ -1411,7 +1410,7 @@ class HomeFolderPopup(QWidget):
 
 
 # Forward reference used in HomeFolderPopup type hint
-from typing import TYPE_CHECKING  # noqa: E402
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .folder_icon import HomeDirFolderIcon

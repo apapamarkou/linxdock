@@ -2,13 +2,14 @@
 
 import logging
 
-from PyQt6.QtCore import QRect, QSize, QTimer
+from PyQt6.QtCore import QSize, QTimer
 from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import QWidget
 
 from .app_icon import AppIcon
 from .config import DockConfig
 from .desktop_entry import parse_desktop_file
+from .dock_bar_drag_drop import DockBarDragDrop
 from .dock_bar_layout import (
     SeparatorIcon,
     compute_layout,
@@ -16,7 +17,6 @@ from .dock_bar_layout import (
     panel_left,
     slot_width,
 )
-from .dock_bar_drag_drop import DockBarDragDrop
 from .dock_bar_mouse import DockBarMouseEvents
 from .dock_bar_paint import paint_dock_bar
 from .dock_bar_pinning import SEPARATOR_TOKEN, DockBarPinning
@@ -27,7 +27,15 @@ from .trash_icon import TrashIcon
 
 logger = logging.getLogger(__name__)
 
-class DockBar(DockBarMouseEvents, DockBarZoom, DockBarDragDrop, RunningAppsState, DockBarPinning, QWidget):
+
+class DockBar(
+    DockBarMouseEvents,
+    DockBarZoom,
+    DockBarDragDrop,
+    RunningAppsState,
+    DockBarPinning,
+    QWidget,
+):
     """Full-width transparent widget. Panel + icons drawn manually."""
 
     def __init__(self, parent, config: DockConfig):

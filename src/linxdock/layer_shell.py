@@ -352,8 +352,10 @@ def _load_functions(lib, required, optional=(), fail_msg=None):
             (fail_msg or "could not resolve required LayerShellQt symbols")
             + f": {', '.join(missing)}",
             [
-                ("  the installed layer-shell-qt build exports a different "
-                "symbol set than any known variant"),
+                (
+                    "  the installed layer-shell-qt build exports a different "
+                    "symbol set than any known variant"
+                ),
             ],
         )
         return None
