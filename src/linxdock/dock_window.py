@@ -299,6 +299,8 @@ class DockWindow(QWidget):
                 ],
                 timeout=2,
                 check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
         except (OSError, subprocess.SubprocessError) as e:
             logger.debug(f"strut failed: {e}")
