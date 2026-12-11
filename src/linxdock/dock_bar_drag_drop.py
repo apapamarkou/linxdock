@@ -103,6 +103,23 @@ class DockBarDragDrop:
         elif mime.hasUrls():
             event.acceptProposedAction()
             pos = event.position().toPoint()
+            self._drag_ghost_pixmap = None
+            self._drag_ghost_path = None
+            url_kind = self._url_mime_kind(mime)
+            if url_kind == "uri_dir":
+                target = self.classify_drop(pos.x(), pos.y(), "uri_dir")
+                self._drag_ghost_pixmap = self._dir_ghost_pixmap()
+                if target.kind == "folder" and self._drag_ghost_pixmap is not None:
+                    self.insertion_index = target.index
+                    self._start_ghost(self._drag_ghost_pixmap, target.index)
+                    self._last_target = target
+            elif url_kind == "uri_desktop":
+                target = self.classify_drop(pos.x(), pos.y(), "uri_desktop")
+                self._drag_ghost_pixmap = self._desktop_ghost_pixmap(mime)
+                if target.kind == "pinned" and self._drag_ghost_pixmap is not None:
+                    self.insertion_index = target.index
+                    self._start_ghost(self._drag_ghost_pixmap, target.index)
+                    self._last_target = target
             if self.trash_icon and self._icon_at(pos.x(), pos.y()) is self.trash_icon:
                 self.trash_icon.drag_hover = True
                 self.trash_icon.update()
@@ -129,6 +146,9 @@ class DockBarDragDrop:
                 pos = event.position().toPoint()
                 from .folder_icon import HomeDirFolderIcon
 
+                url_kind = self._url_mime_kind(event.mimeData())
+                if url_kind in ("uri_dir", "uri_desktop"):
+                    self._apply_target(self.classify_drop(pos.x(), pos.y(), url_kind))
                 child = self.childAt(pos)
                 # Update trash hover
                 if self.trash_icon:
@@ -163,22 +183,7 @@ class DockBarDragDrop:
         else:
             kind = "desktop_path"
         target = self.classify_drop(pos.x(), pos.y(), kind, payload)
-        prev = getattr(self, "_last_target", None)
-        if target != prev:
-            prev_ghost = prev is not None and prev.kind in _GHOST_KINDS
-            if target.kind in _GHOST_KINDS:
-                self.insertion_index = target.index
-                if prev_ghost:
-                    self._update_ghost(target.index)
-                elif getattr(self, "_drag_ghost_pixmap", None) is not None:
-                    self._start_ghost(
-                        self._drag_ghost_pixmap,
-                        target.index,
-                        self._drag_ghost_path,
-                    )
-            elif prev_ghost:
-                self._stop_ghost()
-            self._last_target = target
+        self._apply_target(target)
         # Req 3.3: trash-delete visual state only when cursor is over TrashIcon.
         if self.trash_icon:
             over_trash = self._icon_at(pos.x(), pos.y()) is self.trash_icon
@@ -191,6 +196,71 @@ class DockBarDragDrop:
         else:
             event.acceptProposedAction()
 
+    def _apply_target(self, target: DropTarget):
+        """Open/slide/close the ghost when the classified target changes."""
+        prev = getattr(self, "_last_target", None)
+        if target == prev:
+            return
+        prev_ghost = prev is not None and prev.kind in _GHOST_KINDS
+        if target.kind in _GHOST_KINDS:
+            self.insertion_index = target.index
+            if prev_ghost:
+                self._update_ghost(target.index)
+            elif getattr(self, "_drag_ghost_pixmap", None) is not None:
+                self._start_ghost(
+                    self._drag_ghost_pixmap,
+                    target.index,
+                    self._drag_ghost_path,
+                )
+        elif prev_ghost:
+            self._stop_ghost()
+        self._last_target = target
+
+    @staticmethod
+    def _url_mime_kind(mime) -> str:
+        """Return "uri_dir" (all local directories), "uri_desktop" (all local
+        ``.desktop`` files) or "uri_other"."""
+        import os
+
+        urls = mime.urls()
+        if urls and all(
+            u.isLocalFile()
+            and u.toLocalFile().endswith(".desktop")
+            and os.path.isfile(u.toLocalFile())
+            for u in urls
+        ):
+            return "uri_desktop"
+        if urls and all(
+            u.isLocalFile() and os.path.isdir(u.toLocalFile()) for u in urls
+        ):
+            return "uri_dir"
+        return "uri_other"
+
+    def _desktop_ghost_pixmap(self, mime):
+        """Pixmap for the ghost of a dragged ``.desktop`` file, or None."""
+        from PyQt6.QtCore import QSize
+
+        from .desktop_entry import parse_desktop_file
+        from .icon_theme import get_icon
+
+        size = self.config.icon_size
+        for url in mime.urls():
+            entry = parse_desktop_file(url.toLocalFile())
+            if entry:
+                pm = get_icon(entry.icon_name, size).pixmap(QSize(size, size))
+                return None if pm.isNull() else pm
+        return None
+
+    def _dir_ghost_pixmap(self):
+        """Pixmap for the ghost of a dragged directory, or None."""
+        from PyQt6.QtCore import QSize
+
+        from .icon_theme import get_icon
+
+        size = self.config.icon_size
+        pm = get_icon("folder", size).pixmap(QSize(size, size))
+        return None if pm.isNull() else pm
+
     def classify_drop(
         self, x: int, y: int, mime_kind: str, payload: str = ""
     ) -> DropTarget:
@@ -202,11 +272,17 @@ class DockBarDragDrop:
         if mime_kind == "folder":
             idx = self._get_folder_drop_index(x, payload)
             return DropTarget("folder", idx) if idx >= 0 else DropTarget("none")
-        if mime_kind in ("uri_dir", "uri_other"):
+        if mime_kind in ("uri_dir", "uri_desktop", "uri_other"):
             if over_trash:
                 return DropTarget("trash")
             if isinstance(over, HomeDirFolderIcon):
                 return DropTarget("folder_icon")
+            if mime_kind == "uri_desktop":
+                panel_w = self._compute_layout(self._scales)[0]
+                pl = self._panel_left(panel_w)
+                if x < pl or x > pl + panel_w:
+                    return DropTarget("none")
+                return DropTarget("pinned", self._get_drop_index(x))
             if mime_kind == "uri_dir":
                 idx = self._get_folder_drop_index(x, "")
                 return DropTarget("folder", idx) if idx >= 0 else DropTarget("none")
@@ -285,6 +361,34 @@ class DockBarDragDrop:
                 paths = [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
                 if paths:
                     self.trash_icon.move_files_to_trash(paths)
+                event.acceptProposedAction()
+            elif (
+                self._url_mime_kind(mime) == "uri_dir"
+                and (t := self.classify_drop(pos.x(), pos.y(), "uri_dir")).kind
+                == "folder"
+            ):
+                idx = t.index
+                for url in mime.urls():
+                    path = url.toLocalFile()
+                    if path in self.config.pinned_home_folders:
+                        continue
+                    self.add_home_folder(path, idx)
+                    idx += 1
+                event.acceptProposedAction()
+            elif (
+                self._url_mime_kind(mime) == "uri_desktop"
+                and (t := self.classify_drop(pos.x(), pos.y(), "uri_desktop")).kind
+                == "pinned"
+            ):
+                idx = t.index
+                for url in mime.urls():
+                    path = url.toLocalFile()
+                    if path in self.config.pinned_apps:
+                        continue
+                    before = len(self.config.pinned_apps)
+                    self.pin_app(path, idx)
+                    if len(self.config.pinned_apps) > before:
+                        idx += 1
                 event.acceptProposedAction()
             else:
                 # Route to the child widget under the cursor (AppIcon, HomeDirFolderIcon…).

@@ -51,6 +51,7 @@ class DockBarPinning:
 
         app_entry = parse_desktop_file(desktop_path)
         if not app_entry:
+            logger.warning(f"Cannot pin, failed to parse desktop file: {desktop_path}")
             return
 
         if index is None:
@@ -85,11 +86,15 @@ class DockBarPinning:
     #  Home-directory folders
     # ------------------------------------------------------------------ #
 
-    def add_home_folder(self, folder_path: str):
-        """Add a filesystem directory folder to the dock."""
-        if folder_path in self.config.pinned_home_folders:
+    def add_home_folder(self, folder_path: str, index: int | None = None):
+        """Add a filesystem directory folder to the dock at ``index`` (or end)."""
+        folders = self.config.pinned_home_folders
+        if folder_path in folders:
             return
-        self.config.pinned_home_folders.append(folder_path)
+        if index is None or index < 0 or index >= len(folders):
+            folders.append(folder_path)
+        else:
+            folders.insert(index, folder_path)
         self._persist()
         self._rebuild()
 

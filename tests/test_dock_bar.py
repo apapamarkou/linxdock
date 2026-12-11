@@ -410,6 +410,16 @@ def test_handle_bounce_app(dock_bar):
     mock_icon.start_bounce.assert_called_once()
 
 
+def test_add_home_folder_index_and_duplicate(dock_bar, tmp_path):
+    """add_home_folder inserts at index and ignores duplicates (Req 9.1, 9.3)."""
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    dock_bar.config.pinned_home_folders = [a]
+    dock_bar.add_home_folder(b, 0)
+    assert dock_bar.config.pinned_home_folders == [b, a]
+    dock_bar.add_home_folder(a, 0)
+    assert dock_bar.config.pinned_home_folders == [b, a]
+
+
 def test_add_home_folder(dock_bar):
     """Test add_home_folder adds filesystem path."""
     folder_path = "/home/user/Documents"

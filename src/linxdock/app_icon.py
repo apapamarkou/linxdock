@@ -525,7 +525,7 @@ class AppIcon(QWidget):
             local_paths = [
                 url.toLocalFile() for url in mime.urls() if url.isLocalFile()
             ]
-            if local_paths:
+            if local_paths and not any(p.endswith(".desktop") for p in local_paths):
                 event.acceptProposedAction()
                 return
         event.ignore()
