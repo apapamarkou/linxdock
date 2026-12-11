@@ -96,6 +96,7 @@ class DockBarDragDrop:
         elif mime.hasFormat("application/x-linxdock-folder"):
             # Folder reorder drag
             payload = bytes(mime.data("application/x-linxdock-folder")).decode("utf-8")
+            self._active_reorder_path = payload
             idx = self._get_folder_drop_index(event.position().toPoint().x(), payload)
             self.insertion_index = idx
             ghost_pixmap = self._folder_pixmap_for_payload(payload)

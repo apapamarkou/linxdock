@@ -4,10 +4,42 @@ Extracted from dock_bar.py to keep that file within the 500-line budget.
 Called exclusively by DockBar.paintEvent().
 """
 
-from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QBrush, QColor, QPen
+import math
+
+from PyQt6.QtCore import QPointF, QRect, Qt
+from PyQt6.QtGui import QBrush, QColor, QPen, QRadialGradient
 
 from .dock_bar_layout import SeparatorIcon
+
+
+_FOG_PUFFS = 9
+
+
+def _paint_fog(painter, cx: int, cy: int, size: int, t: float) -> None:
+    """Soft smoke puffs that billow outward and drift up while fading."""
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen)
+    for k in range(_FOG_PUFFS):
+        ang = (k / _FOG_PUFFS) * math.tau + 0.6 * math.sin(k * 2.3)
+        lag = (k % 3) * 0.08
+        u = min(1.0, max(0.0, (t - lag) / (1.0 - lag)))
+        if u <= 0.0:
+            continue
+        ease = 1.0 - (1.0 - u) ** 3
+        dist = size * (0.15 + 0.55 * ease) * (0.7 + 0.3 * ((k * 7) % 5) / 4)
+        px = cx + math.cos(ang) * dist
+        py = cy + math.sin(ang) * dist * 0.8 - size * 0.35 * ease
+        radius = size * (0.22 + 0.30 * ease)
+        alpha = int(150 * math.sin(math.pi * min(1.0, u * 0.9 + 0.05)) * (1 - u * 0.4))
+        if alpha <= 0:
+            continue
+        g = QRadialGradient(QPointF(px, py), radius)
+        g.setColorAt(0.0, QColor(235, 238, 245, alpha))
+        g.setColorAt(0.55, QColor(220, 225, 235, alpha // 2))
+        g.setColorAt(1.0, QColor(220, 225, 235, 0))
+        painter.setBrush(QBrush(g))
+        painter.drawEllipse(QPointF(px, py), radius, radius)
+    painter.restore()
 
 
 def paint_dock_bar(
@@ -80,6 +112,8 @@ def paint_dock_bar(
             painter.drawLine(cx, py + 10, cx, py + panel_h - 10)
             continue
 
+        if getattr(icon, "_poof_progress", 0.0) > 0.01:
+            continue  # drawn by the poof overlay instead
         painter.drawPixmap(QRect(draw_x, draw_y, scaled, scaled), icon._pixmap)
 
         # Running dot
@@ -139,16 +173,14 @@ def paint_dock_bar(
         ci = slots_to_centers[i]
         scale = scales[i]
         cx = pl + centers[ci]
-        poof_scale = 1.0 + poof * 0.6
-        scaled = int(base * scale * poof_scale)
-        opacity = max(0.0, 1.0 - poof)
+        scaled = int(base * scale * (1.0 + poof * 0.35))
         draw_x = cx - scaled // 2
         draw_y = icon_baseline - scaled
         painter.save()
-        painter.setOpacity(opacity)
+        painter.setOpacity(max(0.0, 1.0 - poof * 1.6))
         painter.drawPixmap(QRect(draw_x, draw_y, scaled, scaled), icon._pixmap)
         painter.restore()
-
+        _paint_fog(painter, cx, draw_y + scaled // 2, scaled, poof)
     # ---- Trash ----
     if trash_icon:
         trash_x = pl + panel_w - pad - base

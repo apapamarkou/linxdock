@@ -413,7 +413,7 @@ class AppIcon(QWidget):
             # App is open — just unpin silently; the running icon remains.
             dock.unpin_app(self.app_entry.desktop_path)
         else:
-            # App is closed — show poof then unpin.
+            # App is closed — show fog poof then unpin.
             self._play_poof(dock)
 
     def _play_poof(self, dock):

@@ -4,7 +4,15 @@ import logging
 from pathlib import Path
 from typing import ClassVar
 
-from PyQt6.QtCore import QByteArray, QMimeData, QPoint, QSize, Qt, QTimer
+from PyQt6.QtCore import (
+    QByteArray,
+    QMimeData,
+    QPoint,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtProperty,
+)
 from PyQt6.QtGui import QDrag, QIcon
 from PyQt6.QtWidgets import QMenu, QWidget
 
@@ -73,6 +81,8 @@ class HomeDirFolderIcon(QWidget):
         self._is_open = False
         self._scanner_thread: FolderScannerThread | None = None
         self.setObjectName("HomeDirFolderIcon")
+        self._poof_progress = 0.0
+        self.poof_animation = None
         self._setup_ui()
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setInterval(10_000)
@@ -358,7 +368,41 @@ class HomeDirFolderIcon(QWidget):
         drag.setMimeData(mime)
         drag.setPixmap(self._pixmap)
         drag.setHotSpot(self._pixmap.rect().center())
+        payload = f"home:{self.folder_path}"
+        dock = self._dock_bar()
+        if dock is not None:
+            dock._drag_left_dock_path = None
         drag.exec(Qt.DropAction.MoveAction)
+        # Dropped outside the dock: remove the folder with a fog poof.
+        if dock is not None and dock._drag_left_dock_path == payload:
+            dock._drag_left_dock_path = None
+            self._play_poof(dock)
+
+    @pyqtProperty(float)
+    def poofProgress(self) -> float:
+        return self._poof_progress
+
+    @poofProgress.setter
+    def poofProgress(self, value: float):
+        self._poof_progress = value
+        dock = self._dock_bar()
+        if dock is not None:
+            dock.update()
+
+    def _play_poof(self, dock):
+        from .animations import create_poof_animation
+
+        folder_path = self.folder_path
+        anim = create_poof_animation(self)
+
+        def _done():
+            self._poof_progress = 0.0
+            self.poof_animation = None
+            dock.remove_home_folder(folder_path)
+
+        anim.finished.connect(_done)
+        self.poof_animation = anim
+        anim.start()
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

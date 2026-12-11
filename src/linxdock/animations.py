@@ -12,7 +12,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtWidgets import QWidget
 
 # Total duration of the poof animation in milliseconds.
-POOF_DURATION_MS = 420
+POOF_DURATION_MS = 650
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +150,7 @@ def create_poof_animation(widget: QWidget) -> QPropertyAnimation:
     anim.setDuration(POOF_DURATION_MS)
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
-    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+    anim.setEasingCurve(QEasingCurve.Type.Linear)
     logger.debug(f"Created poof animation for {widget.objectName()}")
     return anim
 
