@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .config import DockConfig
+from .inline_tooltip import install_tooltip
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +247,7 @@ class _OpenFolderArrowTile(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         folder_name = Path(folder_path).name or folder_path
-        self.setToolTip(f"Open {folder_name}")
+        install_tooltip(self, f"Open {folder_name}")
         self.setMouseTracking(True)
 
     def enterEvent(self, event):
@@ -323,7 +324,7 @@ class _OpenFolderArrowRow(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         folder_name = Path(folder_path).name or folder_path
-        self.setToolTip(f"Open {folder_name}")
+        install_tooltip(self, f"Open {folder_name}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
 
@@ -407,7 +408,7 @@ class _FileTile(QWidget):
         self._pixmap = ico.pixmap(QSize(tile_size, tile_size))
         self.setFixedSize(tile_size + 12, tile_size + 26)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setToolTip(str(file_path))
+        install_tooltip(self, str(file_path))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def mousePressEvent(self, event):
@@ -481,7 +482,7 @@ class _FileRow(QWidget):
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setToolTip(str(file_path))
+        install_tooltip(self, str(file_path))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def mousePressEvent(self, event):
@@ -605,7 +606,7 @@ class _LabelPill(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
-        self.setToolTip(text)  # show full name on hover
+        install_tooltip(self, text)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self._on_click:
@@ -672,7 +673,7 @@ class _IconWidget(QWidget):
         self.setFixedSize(icon_size, icon_size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(file_path.name)
+        install_tooltip(self, file_path.name)
         self.setMouseTracking(True)
 
     def mouseReleaseEvent(self, event):
@@ -710,7 +711,7 @@ class _OpenFinderBtn(QWidget):
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Open in file manager")
+        install_tooltip(self, "Open in file manager")
         self.setMouseTracking(True)
 
     def mouseReleaseEvent(self, event):

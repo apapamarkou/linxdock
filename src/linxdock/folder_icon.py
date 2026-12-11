@@ -9,6 +9,7 @@ from PyQt6.QtGui import QDrag, QIcon
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from .config import DockConfig
+from .inline_tooltip import install_tooltip
 from . import file_ops as file_ops  # noqa: PLC0414 – re-exported for testing
 from .folder_popup import (
     HomeFolderPopup,
@@ -88,7 +89,9 @@ class HomeDirFolderIcon(QWidget):
         self._pixmap_closed = icon.pixmap(QSize(s, s))
         self._pixmap_open = make_open_folder_pixmap(self._pixmap_closed, s)
         self._pixmap = self._pixmap_closed
-        self.setToolTip(Path(self.folder_path).name or self.folder_path)
+        install_tooltip(
+            self, Path(self.folder_path).name or self.folder_path, host_is_parent=True
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setFixedSize(s, s)
