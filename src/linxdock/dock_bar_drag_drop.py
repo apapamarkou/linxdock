@@ -186,7 +186,7 @@ class DockBarDragDrop:
         self._apply_target(target)
         # Req 3.3: trash-delete visual state only when cursor is over TrashIcon.
         if self.trash_icon:
-            over_trash = self._icon_at(pos.x(), pos.y()) is self.trash_icon
+            over_trash = target.kind == "trash"
             if over_trash != self.trash_icon.drag_hover:
                 self.trash_icon.drag_hover = over_trash
                 self.trash_icon.update()
@@ -269,6 +269,17 @@ class DockBarDragDrop:
 
         over = self._icon_at(x, y)
         over_trash = self.trash_icon is not None and over is self.trash_icon
+        if self.trash_icon is not None:
+            # Hysteresis: the trash icon shifts when the ghost slot opens or
+            # closes. Enter only deep inside it, leave only well outside it.
+            prev = getattr(self, "_last_target", None)
+            g = self._stable_trash_rect()
+            if prev is not None and prev.kind == "trash":
+                m = int(self._base)
+                over_trash = g.adjusted(-m, -m, m, m).contains(x, y)
+            else:
+                m = g.width() // 4
+                over_trash = g.adjusted(m, m, -m, -m).contains(x, y)
         if mime_kind == "folder":
             idx = self._get_folder_drop_index(x, payload)
             return DropTarget("folder", idx) if idx >= 0 else DropTarget("none")
@@ -309,7 +320,7 @@ class DockBarDragDrop:
             )
             self._active_reorder_path = None
         self.insertion_index = None
-        self._stop_ghost()
+        self._schedule_ghost_stop()
         if self.trash_icon and self.trash_icon.drag_hover:
             self.trash_icon.drag_hover = False
             self.trash_icon.update()
@@ -330,9 +341,9 @@ class DockBarDragDrop:
         if mime.hasFormat("application/x-linxdock-reorder"):
             dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
             pos = event.position().toPoint()
-            if (
-                self.trash_icon is not None
-                and self._icon_at(pos.x(), pos.y()) is self.trash_icon
+            if self.trash_icon is not None and (
+                getattr(self, "_last_target", None) == DropTarget("trash")
+                or self._icon_at(pos.x(), pos.y()) is self.trash_icon
             ):
                 self.unpin_app(dp)
             else:
@@ -408,6 +419,31 @@ class DockBarDragDrop:
     #  Drop index computation
     # ------------------------------------------------------------------ #
 
+    def _stable_trash_rect(self):
+        """Trash rect computed with the ghost slot closed, so it does not move
+        while the ghost opens/closes (which would feed back into hit-testing)."""
+        from PyQt6.QtCore import QRect
+        saved = (
+            self._ghost_slot_width,
+            self._ghost_prev_slot_width,
+            self._dragged_desktop_path,
+        )
+        self._ghost_slot_width = 0.0
+        self._ghost_prev_slot_width = 0.0
+        self._dragged_desktop_path = None
+        try:
+            panel_w = self._compute_layout(self._scales)[0]
+        finally:
+            (
+                self._ghost_slot_width,
+                self._ghost_prev_slot_width,
+                self._dragged_desktop_path,
+            ) = saved
+        pl = self._panel_left(panel_w)
+        base = self._base
+        return QRect(
+            pl + panel_w - self._pad - base, self.panel_y_offset + self._pad, base, base
+        )
     def _get_drop_index(self, widget_x: int, is_reorder: bool = False) -> int:
         """Pinned-app insertion index for a drop at widget_x.
 
@@ -539,6 +575,20 @@ class DockBarDragDrop:
         self, pixmap, insertion_index: int | None, dragged_path: str | None = None
     ):
         """Begin the macOS-style ghost: open a slot at insertion_index."""
+        pending = getattr(self, "_ghost_stop_timer", None)
+        if pending is not None and pending.isActive():
+            pending.stop()
+            # Spurious leave/enter (cursor crossed a child widget): keep the
+            # existing ghost instead of closing and reopening it.
+            if (
+                self._ghost_target_alpha > 0.0
+                and self._dragged_desktop_path == dragged_path
+                and getattr(self, "_last_target", None) is not None
+            ):
+                if insertion_index is not None:
+                    self._update_ghost(insertion_index)
+                return
+            self._stop_ghost()
         self._ghost_pixmap = pixmap
         self._drag_ghost_pixmap = pixmap
         self._drag_ghost_path = dragged_path
@@ -567,8 +617,21 @@ class DockBarDragDrop:
         if not self._anim_timer.isActive():
             self._anim_timer.start()
 
+    def _schedule_ghost_stop(self):
+        """Defer closing the ghost so a leave immediately followed by an enter is a no-op."""
+        from PyQt6.QtCore import QTimer
+        t = getattr(self, "_ghost_stop_timer", None)
+        if t is None:
+            t = QTimer(self)
+            t.setSingleShot(True)
+            t.timeout.connect(self._stop_ghost)
+            self._ghost_stop_timer = t
+        t.start(80)
     def _stop_ghost(self):
         """Animate the ghost slot closed, then remove it."""
+        t = getattr(self, "_ghost_stop_timer", None)
+        if t is not None:
+            t.stop()
         self._ghost_target_slot_width = 0.0
         self._ghost_target_alpha = 0.0
         self._ghost_prev_slot_width = 0.0

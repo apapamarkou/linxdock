@@ -17,6 +17,7 @@ Expects the following on ``self``:
 from .animations import compute_zoom_scale
 
 _ZOOM_LERP = 0.25
+_GHOST_LERP = 0.25
 
 
 class DockBarZoom:
@@ -55,7 +56,7 @@ class DockBarZoom:
         # --- ghost slot width (macOS "icons push apart") ---
         sw_diff = self._ghost_target_slot_width - self._ghost_slot_width
         if abs(sw_diff) > 0.5:
-            self._ghost_slot_width += sw_diff * 0.15
+            self._ghost_slot_width += sw_diff * _GHOST_LERP
             done = False
         else:
             self._ghost_slot_width = self._ghost_target_slot_width
@@ -63,14 +64,14 @@ class DockBarZoom:
         # --- ghost icon opacity ---
         alpha_diff = self._ghost_target_alpha - self._ghost_alpha
         if abs(alpha_diff) > 0.01:
-            self._ghost_alpha += alpha_diff * 0.15
+            self._ghost_alpha += alpha_diff * _GHOST_LERP
             done = False
         else:
             self._ghost_alpha = self._ghost_target_alpha
 
         # --- previous ghost slot closing ---
         if self._ghost_prev_slot_width > 0.5:
-            self._ghost_prev_slot_width -= self._ghost_prev_slot_width * 0.15
+            self._ghost_prev_slot_width -= self._ghost_prev_slot_width * _GHOST_LERP
             done = False
         else:
             self._ghost_prev_slot_width = 0.0

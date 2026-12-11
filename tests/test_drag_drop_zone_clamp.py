@@ -208,6 +208,11 @@ def test_trash_hover_set_when_cursor_over_trash(dock_bar, monkeypatch):
 
     # _icon_at returns the trash icon itself.
     monkeypatch.setattr(dock_bar, "_icon_at", lambda x, y: trash)
+    from PyQt6.QtCore import QRect
+
+    monkeypatch.setattr(
+        dock_bar, "_stable_trash_rect", lambda: QRect(352, -24, 96, 96)
+    )
 
     mime = _make_reorder_mime()
     dock_bar.insertion_index = 0

@@ -184,6 +184,7 @@ error is raised and the key is never persisted.
 | Key | Reason |
 |-----|--------|
 | `indicator_color` | Feature removed; key is no longer used |
+| `confirm_trash_drop` | Setting removed; trash drops are never confirmed (Empty Trash still confirms) |
 
 ---
 

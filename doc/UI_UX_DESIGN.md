@@ -1195,11 +1195,18 @@ class AppIcon(QWidget):
 
 ### Tooltips
 
-All interactive elements have tooltips:
-```python
-self.icon_button.setToolTip(f"{app.name}\n{app.exec_cmd}")
-self.trash_icon.setToolTip("Trash")
-```
+Tooltips are drawn by `InlineTooltip`, not the native Qt tooltip, so they do not flash when the pointer moves between icons. The Trash icon's tooltip is "Trash".
+
+### Drop Behavior
+
+- External directory drop: pins a folder at the drop slot.
+- `.desktop` file drop: pins that app.
+- Ghost icon: shown only while the drop target is valid.
+- Drop on Trash: unpins the dragged pinned icon only. Dropped files are moved to the Trash without a confirmation (the `confirm_trash_drop` setting was removed).
+- Empty Trash keeps its confirmation dialog.
+- Clicking Trash opens it in the default file manager, raising an existing window if one is open.
+- Context menus have no Properties item.
+- Preferences opens in-process; launched apps survive the dock exiting.
 
 ### High Contrast Theme Support
 

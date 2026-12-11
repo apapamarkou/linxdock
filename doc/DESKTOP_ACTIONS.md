@@ -25,6 +25,10 @@ When a user right-clicks an app icon in the dock, the context menu will display:
 4. Pin/Unpin from Dock
 5. Close Window(s)
 
+The context menu has no **Properties** item. Preferences opens in-process from the dock menu. Apps launched from the dock keep running after the dock exits.
+
+Dropping a `.desktop` file on the dock pins that app. Dropping an external directory pins it as a folder.
+
 ## Desktop File Format
 
 Applications define actions in their `.desktop` files following this structure:

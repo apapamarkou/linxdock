@@ -13,20 +13,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Standalone preferences app** — `linxdock-preferences` runs as a separate process with single-instance enforcement (raises the existing window if already open). Settings apply immediately via a 150 ms debounce save; the dock reloads via file-watcher without restarting.
 - **Folder popup improvements** — subdirectories are listed before files; full-name tooltips appear on truncated entries; "Open in file manager" raises an existing file manager window rather than opening a new one; grid spacing increased for readability.
-- **File drops on the Trash icon** — dragging files onto the Trash moves them to `~/.local/share/Trash`. An optional confirmation dialog is controlled by `confirm_trash_drop` (default `true`).
+- **File drops on the Trash icon** — dragging files onto the Trash moves them to `~/.local/share/Trash`. Trash drops are not confirmed (the `confirm_trash_drop` setting was removed; **Empty Trash** keeps its confirmation).
 - **File drops on home-folder icons** — dragging files onto a pinned home folder moves them into that folder with no-overwrite protection.
 - **File drops on App icons** — dragging files onto an application icon launches the app with the dropped file paths as arguments, correctly expanding `.desktop` `%f`/`%u`/`%F`/`%U` field codes.
 - **Folder drag-reorder** — pinned home folders can be reordered by drag-and-drop using the `application/x-linxdock-folder` MIME type; order is persisted to config.
 - **SVG icons** — `linxdock.svg` and `linxdock-preferences.svg` added to `src/linxdock/icons/`; both are installed to the hicolor icon theme.
 - **Desktop files** — `linxdock.desktop` and `linxdock-preferences.desktop` register both apps in the system application menu.
 - **Packaging scripts** — `make packages` builds `.deb`, Fedora/openSUSE `.rpm`, Arch `PKGBUILD`, AppImage, and source tarball. `make package` runs an interactive format selector. `make test-packages` validates built packages.
-- **Confirmation config key** — `confirm_trash_drop` added to `DockConfig` with validation.
+- **External drops** — dropping an external directory onto the dock pins it as a folder; dropping a `.desktop` file pins that app. A ghost icon is shown only while the drop is valid.
+- **InlineTooltip** — tooltips render via `InlineTooltip` and no longer flash.
 
 ### Removed
-- **App folders** — named folders of pinned applications (the "drag icons here" folder), the `pinned_folders` config key, and the "Add Folder" name dialog for app folders are removed. Home-directory folders are unchanged.
+- **Properties** menu item removed from context menus.
+- **`confirm_trash_drop`** setting removed from `DockConfig` and Preferences; the key is silently ignored if present. **Empty Trash** still asks for confirmation.- **App folders** — named folders of pinned applications (the "drag icons here" folder), the `pinned_folders` config key, and the "Add Folder" name dialog for app folders are removed. Home-directory folders are unchanged.
 
 ### Fixed
 
+- **Trash drop** — dropping a pinned icon on the Trash only unpins it; nothing is deleted.
+- **Trash click** — opens the trash in the default file manager.
+- **Preferences** — opens in-process from the dock menu.
+- **Launched apps** — apps started from the dock survive the dock exiting.
+- **File manager** — an existing file manager window is raised instead of opening a new one.
 - **Zoom reset on window appearance** — hover zoom state is now preserved when a launched app's window appears or running-app state changes (`_refresh_zoom` replaces `_reset_scales`).
 - **Zoom during launch bounce** — the bounce animation no longer resets zoom; the bounce stops only when the window is ready.
 - **Drag-drop slot clamping** — pinned-app drop slots are clamped to the Pinned Zone boundaries; dragging outside the zone no longer creates out-of-bounds insertions.

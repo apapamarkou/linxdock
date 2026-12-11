@@ -548,6 +548,8 @@ def _make_backend(tmp_path, monkeypatch, instance_id="lifecyc1", bus=None):
     conn = Mock()
     conn.sessionBus.return_value = bus
     monkeypatch.setattr(kb, "QDBusConnection", conn)
+    # Keep the 3s one-shot cleanup timer from firing in later tests.
+    monkeypatch.setattr("linxdock.kwin_backend.QTimer.singleShot", lambda *a, **k: None)
     # Re-bind the instance to our bus mock (the patched class returns a
     # plain Mock from sessionBus(); we want a controlled one).
     backend = kb.KWinBackend(desktop_index=Mock(), instance_id=instance_id)
