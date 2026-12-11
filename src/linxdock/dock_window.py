@@ -357,6 +357,8 @@ class DockWindow(QWidget):
 
     def _ls_slide(self, hidden: bool):
         self.auto_hide_state = "hidden" if hidden else "visible"
+        if hidden:
+            self.dock_bar._reset_zoom()
         _, zoom_overflow, win_h = self._dock_sizes()
         target = win_h - 3 if hidden else zoom_overflow
         if not hidden:
@@ -470,9 +472,7 @@ class DockWindow(QWidget):
         return QPoint(origin_x + local_point.x(), origin_y + local_point.y())
 
     def panel_top_in_screen(self) -> int:
-        """Y coordinate (screen coords) of the full dock window's top edge.
-
-        This includes the zoom overflow area above the panel background.
+        """Y coordinate (screen coords) of the panel top, including current zoom growth.
         Popups anchored 'above' should use this as their floor so they don't
         overlap zoomed icons that grow upward into the overflow zone.
         """
@@ -480,8 +480,10 @@ class DockWindow(QWidget):
         if not screen:
             return 0
         screen_h = screen.geometry().height()
-        _, _, win_h = self._dock_sizes()
-        return screen_h - win_h
+        panel_h, _, _ = self._dock_sizes()
+        scales = getattr(self.dock_bar, "_scales", None) or [1.0]
+        extra = int(self.config.icon_size * (max(scales) - 1.0))
+        return screen_h - panel_h - extra
 
     def closeEvent(self, event):
         """Clean up resources when window closes.

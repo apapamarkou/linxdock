@@ -48,6 +48,7 @@ class DockBarZoom:
                 icon.hide_preview()
 
     def _reset_zoom(self) -> None:
+        self._last_cursor_x = None
         self._hide_stale_previews()
         self._set_target_scales([1.0] * len(self._icon_slots()))
 
@@ -135,6 +136,10 @@ class DockBarZoom:
 
     def _apply_zoom(self, cursor_x_global: int) -> None:
         """Compute target scales from global cursor x."""
+        win = self.window()
+        if getattr(win, "auto_hide_state", "visible") == "hidden":
+            self._reset_zoom()
+            return
         self._last_cursor_x = cursor_x_global
         self._hide_stale_previews()
         if not self.config.zoom_enabled:

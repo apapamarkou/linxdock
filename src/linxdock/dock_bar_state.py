@@ -63,6 +63,7 @@ class RunningAppsState:
             tuples for every window belonging to that application.
             ``window_id`` is an int on X11 and a string UUID on Wayland.
         """
+        apps = self._canonicalize_running(apps)
         self._last_running = apps.copy()
 
         # --- update pinned icons -----------------------------------------
@@ -135,6 +136,33 @@ class RunningAppsState:
         self._suppress_bounce = False
 
     # ------------------------------------------------------------------ #
+
+    def _canonicalize_running(self, apps: RunningAppsMap) -> RunningAppsMap:
+        """Re-key running apps onto the pinned path for the same application.
+
+        A pinned .desktop file (e.g. dragged from the Desktop) can differ from
+        the path the window matcher resolves; match by realpath or basename.
+        """
+        import os
+
+        pinned = [
+            i.app_entry.desktop_path
+            for i in self.pinned_icons
+            if hasattr(i, "app_entry")
+        ]
+        if not pinned:
+            return apps
+        by_real = {os.path.realpath(p): p for p in pinned}
+        by_base = {os.path.basename(p).lower(): p for p in pinned}
+        out: RunningAppsMap = {}
+        for path, wins in apps.items():
+            if path not in pinned:
+                path = by_real.get(
+                    os.path.realpath(path),
+                    by_base.get(os.path.basename(path).lower(), path),
+                )
+            out.setdefault(path, []).extend(wins)
+        return out
 
     def is_app_running(self, desktop_path: str) -> bool:
         """Return whether *desktop_path* appears in the last running-apps snapshot."""
