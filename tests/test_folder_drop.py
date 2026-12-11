@@ -2,6 +2,7 @@
 Headless-safe: QT_QPA_PLATFORM=offscreen.
 Tests call _move_files_into directly to avoid PyQt6 QDropEvent-in-test issues.
 """
+
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,7 +16,6 @@ from PyQt6.QtGui import QDropEvent
 
 from linxdock.config import DockConfig
 from linxdock.folder_icon import HomeDirFolderIcon
-
 
 # ------------------------------------------------------------------ #
 # Fake scanner thread

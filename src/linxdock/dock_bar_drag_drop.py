@@ -320,9 +320,7 @@ class DockBarDragDrop:
             return -1
 
         # Count how many folder icons precede the cursor, clamped to zone.
-        folder_count = sum(
-            1 for icon in slots if isinstance(icon, HomeDirFolderIcon)
-        )
+        folder_count = sum(1 for icon in slots if isinstance(icon, HomeDirFolderIcon))
 
         idx = 0
         for slot_i in range(folder_start_slot, folder_end_slot + 1):
@@ -357,7 +355,7 @@ class DockBarDragDrop:
         from .folder_icon import HomeDirFolderIcon
 
         if payload.startswith("home:"):
-            path = payload[len("home:"):]
+            path = payload[len("home:") :]
             for icon in self.home_folder_icons:
                 if isinstance(icon, HomeDirFolderIcon) and icon.folder_path == path:
                     return icon._pixmap

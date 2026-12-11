@@ -177,10 +177,15 @@ def test_watcher_fires_on_file_write(qapp_session, tmp_path):
         new_cfg = DockConfig(icon_size=64)
         save_config(new_cfg, config_path)
 
-        # Wait up to 1500 ms for debounce timer (500 ms) + watcher notification
+        # Wait up to 5 s for watcher notification + debounce timer (500 ms).
+        # inotify delivery can lag by ~1 s when other windows are alive.
         loop = QEventLoop()
-        QTimer.singleShot(1500, loop.quit)
+        poll = QTimer()
+        poll.timeout.connect(lambda: loop.quit() if applied else None)
+        poll.start(50)
+        QTimer.singleShot(5000, loop.quit)
         loop.exec()
+        poll.stop()
 
         assert (
             len(applied) >= 1

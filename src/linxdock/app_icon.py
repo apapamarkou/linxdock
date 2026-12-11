@@ -130,7 +130,6 @@ class AppIcon(QWidget):
         """Launch the application, optionally with files."""
         from .desktop_entry import launch_desktop_file
 
-
         logger.info(f"Launching {self.app_entry.name}")
 
         success = launch_desktop_file(self.app_entry.desktop_path, files)

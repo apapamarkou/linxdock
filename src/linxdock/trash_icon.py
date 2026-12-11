@@ -34,6 +34,9 @@ class TrashIcon(QWidget):
         """Load pixmap; transparent hit-test widget."""
         self.setAcceptDrops(True)
         self.setToolTip("Trash")
+        self._pixmap = QIcon.fromTheme("user-trash").pixmap(
+            QSize(self.config.icon_size, self.config.icon_size)
+        )
         self.update_icon()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)

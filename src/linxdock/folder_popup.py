@@ -38,10 +38,10 @@ _POPUP_SHOW_MS = 520  # ms for the open slide-up  (slower "rising" feel)
 _POPUP_HIDE_MS = 420  # ms for the close slide-down (slower "swallowed" feel)
 _POPUP_SLIDE_PX = 40  # px the popup travels during open/close
 
-_MAX_FILES = 10       # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
-_MAX_FAN_FILES = 9    # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
-_GRID_MAX_COLS = 5    # grid is at most 5 columns
-_GRID_MAX_ROWS = 5    # grid is at most 5 rows (24 items + 1 arrow = 5×5)
+_MAX_FILES = 10  # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
+_MAX_FAN_FILES = 9  # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
+_GRID_MAX_COLS = 5  # grid is at most 5 columns
+_GRID_MAX_ROWS = 5  # grid is at most 5 rows (24 items + 1 arrow = 5×5)
 
 
 def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
@@ -188,6 +188,9 @@ def _drag_file_from_overlay(
             pass
 
     return result
+
+
+_ICON_PROVIDER = None
 
 
 def _file_icon_provider() -> QFileIconProvider:
