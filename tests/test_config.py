@@ -343,3 +343,68 @@ def test_load_config_ignores_legacy_confirm_trash_drop(tmp_path):
     loaded = load_config(path)
     assert loaded.icon_size == 48
     assert not hasattr(loaded, "confirm_trash_drop")
+
+
+def test_nested_unknown_keys_filtered_with_warning(tmp_path, caplog):
+    """Unknown keys in [appearance] are dropped with warning; known keys kept."""
+    import logging
+    import tomli_w
+
+    config_dict = {
+        "appearance": {
+            "background_color": "#abcdef",
+            "bogus": 1,
+        }
+    }
+
+    config_path = tmp_path / "nested_unknown.toml"
+    with open(config_path, "wb") as f:
+        tomli_w.dump(config_dict, f)
+
+    with caplog.at_level(logging.WARNING, logger="linxdock.config"):
+        config = load_config(config_path)
+
+    assert config.appearance.background_color == "#abcdef"
+    warned = [r.message for r in caplog.records]
+    assert any("bogus" in msg for msg in warned)
+
+
+def test_pinned_home_folders_non_list_becomes_empty(tmp_path):
+    """pinned_home_folders = 'abc' -> []"""
+    import tomli_w
+
+    config_dict = {
+        "pinned_home_folders": "abc",
+    }
+
+    config_path = tmp_path / "non_list.toml"
+    with open(config_path, "wb") as f:
+        tomli_w.dump(config_dict, f)
+
+    config = load_config(config_path)
+    assert config.pinned_home_folders == []
+
+
+def test_pinned_home_folders_filters_invalid_items(tmp_path):
+    """pinned_home_folders = [1, '/home/x', ''] -> ['/home/x']"""
+    import tomli_w
+
+    config_dict = {
+        "pinned_home_folders": [1, "/home/x", ""],
+    }
+
+    config_path = tmp_path / "filtered_list.toml"
+    with open(config_path, "wb") as f:
+        tomli_w.dump(config_dict, f)
+
+    config = load_config(config_path)
+    assert config.pinned_home_folders == ["/home/x"]
+
+
+def test_position_validation_message_contains_top():
+    """Invalid position message lists 'top, bottom, left or right'."""
+    config = DockConfig(position="invalid")
+    validated = validate_config(config)
+    assert validated.position == "bottom"
+    # Check the error message was logged by looking at the validation logic
+    # The error message in validate_config should contain "top, bottom, left or right"

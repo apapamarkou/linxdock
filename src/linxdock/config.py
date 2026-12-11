@@ -230,7 +230,7 @@ def validate_config(config: DockConfig) -> DockConfig:
     errors: list[str] = []
 
     if config.position not in ("bottom", "left", "right", "top"):
-        errors.append("position: invalid, must be bottom, left or right")
+        errors.append("position: invalid, must be top, bottom, left or right")
         config.position = "bottom"
 
     config.icon_size = int(_clamp(config.icon_size, 32, 128, 48, "icon_size", errors))
@@ -265,6 +265,10 @@ def validate_config(config: DockConfig) -> DockConfig:
     config.pinned_apps = _validate_string_list(
         config.pinned_apps, "pinned_apps", errors
     )
+    config.pinned_home_folders = _validate_string_list(
+        config.pinned_home_folders, "pinned_home_folders", errors
+    )
+    config.pinned_home_folders = [p for p in config.pinned_home_folders if p]
     config.home_folder_views = _validate_dict_of_strings(
         config.home_folder_views, "home_folder_views", errors
     )
@@ -306,9 +310,17 @@ def load_config(path: Path | None = None) -> DockConfig:
                 logger.warning(f"Config: unknown key '{key}', ignoring")
                 del data[key]
 
-        # Convert nested appearance dict
+        # Convert nested appearance dict - filter unknown keys first
         if "appearance" in data and isinstance(data["appearance"], dict):
-            data["appearance"] = AppearanceConfig(**data["appearance"])
+            appearance_data = data["appearance"]
+            appearance_fields = {
+                f.name for f in AppearanceConfig.__dataclass_fields__.values()
+            }
+            for key in list(appearance_data.keys()):
+                if key not in appearance_fields:
+                    logger.warning(f"Config: unknown appearance key '{key}', ignoring")
+                    del appearance_data[key]
+            data["appearance"] = AppearanceConfig(**appearance_data)
 
         config = DockConfig(**data)
         config = validate_config(config)
