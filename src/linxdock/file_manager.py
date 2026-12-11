@@ -89,7 +89,6 @@ def open_uri(uri: str) -> bool:
     return False
 
 
-
 def open_trash() -> bool:
     """Open the trash view in the default file manager."""
     # Dolphin reads "trash:///" as a relative local path and opens the

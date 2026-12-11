@@ -62,7 +62,9 @@ class HomeDirFolderIcon(QWidget):
         "public": "folder-publicshare",
     }
 
-    def __init__(self, folder_path: str, config: DockConfig, view_type: str = "fan_stack"):
+    def __init__(
+        self, folder_path: str, config: DockConfig, view_type: str = "fan_stack"
+    ):
         super().__init__()
         self.folder_path = folder_path
         self.config = config

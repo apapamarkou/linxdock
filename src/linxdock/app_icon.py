@@ -250,7 +250,11 @@ class AppIcon(QWidget):
 
         ids = [str(w) for w in wids]
         if len(wids) == 1:
-            if self.config.click_to_minimize and active is not None and ids[0] == str(active):
+            if (
+                self.config.click_to_minimize
+                and active is not None
+                and ids[0] == str(active)
+            ):
                 window_control.minimize_window(active)
                 return
             target = wids[0]

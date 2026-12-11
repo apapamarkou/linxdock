@@ -226,7 +226,9 @@ def paint_dock_bar(
         lbl_h = text_h + pad_y * 2
         lbl_x = cx - lbl_w // 2
         sc = scales[i] if i < len(scales) else 1.0
-        icon_top = icon_baseline - int(base * sc) - int(getattr(icon, "bounceOffset", 0))
+        icon_top = (
+            icon_baseline - int(base * sc) - int(getattr(icon, "bounceOffset", 0))
+        )
         lbl_y = max(0, icon_top - lbl_h - 14)
 
         lbl_x = max(4, min(lbl_x, widget_width - lbl_w - 4))

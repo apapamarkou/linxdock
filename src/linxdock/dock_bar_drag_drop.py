@@ -429,6 +429,7 @@ class DockBarDragDrop:
         """Trash rect computed with the ghost slot closed, so it does not move
         while the ghost opens/closes (which would feed back into hit-testing)."""
         from PyQt6.QtCore import QRect
+
         saved = (
             self._ghost_slot_width,
             self._ghost_prev_slot_width,
@@ -450,6 +451,7 @@ class DockBarDragDrop:
         return QRect(
             pl + panel_w - self._pad - base, self.panel_y_offset + self._pad, base, base
         )
+
     def _get_drop_index(self, widget_x: int, is_reorder: bool = False) -> int:
         """Pinned-app insertion index for a drop at widget_x.
 
@@ -655,6 +657,7 @@ class DockBarDragDrop:
     def _schedule_ghost_stop(self):
         """Defer closing the ghost so a leave immediately followed by an enter is a no-op."""
         from PyQt6.QtCore import QTimer
+
         t = getattr(self, "_ghost_stop_timer", None)
         if t is None:
             t = QTimer(self)
@@ -662,6 +665,7 @@ class DockBarDragDrop:
             t.timeout.connect(self._stop_ghost)
             self._ghost_stop_timer = t
         t.start(80)
+
     def _stop_ghost(self):
         """Animate the ghost slot closed, then remove it."""
         t = getattr(self, "_ghost_stop_timer", None)
