@@ -227,55 +227,51 @@ def expand_field_codes(
     """
     import re
 
-    # Handle %% -> literal % (use placeholder to avoid double-processing)
-    exec_str = exec_str.replace("%%", "\x00")
-
     files = files or []
 
-    # %f - single file path (first file only)
-    if "%f" in exec_str:
-        file_arg = files[0] if files else ""
-        exec_str = exec_str.replace("%f", file_arg)
+    try:
+        tokens = shlex.split(exec_str)
+    except ValueError:
+        return []
 
-    # %F - list of files (space-separated)
-    if "%F" in exec_str:
-        files_arg = " ".join(shlex.quote(f) for f in files) if files else ""
-        exec_str = exec_str.replace("%F", files_arg)
+    result: list[str] = []
 
-    # %u - single URL (first entry)
-    if "%u" in exec_str:
-        url_arg = files[0] if files else ""
-        exec_str = exec_str.replace("%u", url_arg)
+    def repl(match: re.Match[str]) -> str:
+        code = match.group(1)
+        if code == "%":
+            return "%"
+        if code == "c":
+            return app_name
+        if code == "k":
+            return desktop_path
+        if code in ("f", "u"):
+            return files[0] if files else ""
+        if code in ("F", "U"):
+            return files[0] if files else ""
+        if code == "i":
+            return f"--icon {icon_name}" if icon_name else ""
+        return ""
 
-    # %U - list of URLs (space-separated)
-    if "%U" in exec_str:
-        urls_arg = " ".join(shlex.quote(f) for f in files) if files else ""
-        exec_str = exec_str.replace("%U", urls_arg)
+    deprecated_codes = {"d", "D", "n", "N", "v"}
 
-    # %i - "--icon <icon_name>" or empty string
-    if "%i" in exec_str:
-        icon_arg = f"--icon {shlex.quote(icon_name)}" if icon_name else ""
-        exec_str = exec_str.replace("%i", icon_arg)
+    for token in tokens:
+        if token == "%F" or token == "%U":
+            result.extend(files)
+        elif token == "%f" or token == "%u":
+            if files:
+                result.append(files[0])
+        elif token == "%i":
+            if icon_name:
+                result.append("--icon")
+                result.append(icon_name)
+        elif len(token) == 2 and token[0] == "%" and token[1] in deprecated_codes:
+            continue
+        else:
+            expanded = re.sub(r"%([%ckfFuUiIdDnNv])", repl, token)
+            if expanded:
+                result.append(expanded)
 
-    # %c - translated application name
-    if "%c" in exec_str:
-        exec_str = exec_str.replace("%c", app_name)
-
-    # %k - desktop file location
-    if "%k" in exec_str:
-        exec_str = exec_str.replace("%k", desktop_path)
-
-    # Remove deprecated field codes (%d, %D, %n, %N, %v)
-    for code in ["%d", "%D", "%n", "%N", "%v"]:
-        exec_str = exec_str.replace(code, "")
-
-    # Restore literal %
-    exec_str = exec_str.replace("\x00", "%")
-
-    # Strip extra whitespace from removed codes
-    exec_str = re.sub(r" +", " ", exec_str).strip()
-
-    return shlex.split(exec_str)
+    return result
 
 
 def launch_desktop_file_manual(

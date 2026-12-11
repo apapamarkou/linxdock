@@ -272,6 +272,48 @@ class TestExpandFieldCodeReturnType:
         assert result == []
 
 
+class TestExpandFieldCodeQuotingFixes:
+    """Tests for the quoting fix (tokenize-first approach)."""
+
+    def test_single_file_with_spaces(self):
+        args = expand_field_codes("app %f", DESKTOP, NAME, ICON, ["/tmp/my file.txt"])
+        assert args == ["app", "/tmp/my file.txt"]
+
+    def test_single_file_with_quotes_in_name(self):
+        args = expand_field_codes("app %f", DESKTOP, NAME, ICON, ["/tmp/it's.txt"])
+        assert args == ["app", "/tmp/it's.txt"]
+
+    def test_multiple_files_with_spaces_preserved(self):
+        args = expand_field_codes(
+            "app %F", DESKTOP, NAME, ICON, ["/a.txt", "/my file.txt"]
+        )
+        assert args == ["app", "/a.txt", "/my file.txt"]
+
+    def test_app_name_as_own_token(self):
+        args = expand_field_codes("app %c", DESKTOP, NAME, ICON, [])
+        assert args == ["app", "My App"]
+
+    def test_app_name_embedded_in_flag(self):
+        args = expand_field_codes("app --name=%c", DESKTOP, NAME, ICON, [])
+        assert args == ["app", "--name=My App"]
+
+    def test_file_with_double_spaces_preserved(self):
+        args = expand_field_codes("app %f", DESKTOP, NAME, ICON, ["/tmp/a  b.txt"])
+        assert args == ["app", "/tmp/a  b.txt"]
+
+    def test_file_with_percent_c_not_rewritten(self):
+        args = expand_field_codes("app %f", DESKTOP, NAME, ICON, ["/tmp/100%c.txt"])
+        assert args == ["app", "/tmp/100%c.txt"]
+
+    def test_double_percent_becomes_literal(self):
+        args = expand_field_codes("app %%", DESKTOP, NAME, ICON, [])
+        assert args == ["app", "%"]
+
+    def test_no_files_and_F_produces_no_extra_args(self):
+        args = expand_field_codes("app %F", DESKTOP, NAME, ICON, [])
+        assert args == ["app"]
+
+
 # ---------------------------------------------------------------------------
 # Integration test: Terminal=true handling (task 1.3.8)
 # ---------------------------------------------------------------------------
