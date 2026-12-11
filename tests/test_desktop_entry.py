@@ -33,22 +33,51 @@ def test_parse_nonexistent_file():
     assert app is None
 
 
-def test_parse_konsole_desktop():
-    """Test parsing Konsole desktop file."""
-    app = parse_desktop_file("/usr/share/applications/org.kde.konsole.desktop")
+def test_parse_konsole_desktop(tmp_path):
+    """Test parsing a Konsole-like desktop file from a fixture."""
+    konsole_desktop = textwrap.dedent("""\
+        [Desktop Entry]
+        Type=Application
+        Name=Konsole
+        Exec=konsole
+        Icon=utilities-terminal
+        Terminal=false
+    """)
+    desktop_path = tmp_path / "org.kde.konsole.desktop"
+    desktop_path.write_text(konsole_desktop)
+
+    app = parse_desktop_file(str(desktop_path))
     assert app is not None
     assert "Konsole" in app.name
-    # Icon name may be generic like "utilities-terminal"
     assert app.icon_name is not None
 
 
-def test_find_desktop_files():
-    """Test finding desktop files in standard directories."""
-    files = find_desktop_files()
+def test_find_desktop_files(tmp_path):
+    """Test finding desktop files in a custom directory."""
+    # Create a few fixture .desktop files
+    firefox_desktop = textwrap.dedent("""\
+        [Desktop Entry]
+        Type=Application
+        Name=Firefox
+        Exec=firefox
+        Icon=firefox
+    """)
+    vscode_desktop = textwrap.dedent("""\
+        [Desktop Entry]
+        Type=Application
+        Name=Visual Studio Code
+        Exec=code
+        Icon=code
+    """)
+    (tmp_path / "firefox.desktop").write_text(firefox_desktop)
+    (tmp_path / "code.desktop").write_text(vscode_desktop)
+
+    files = find_desktop_files([str(tmp_path)])
     assert isinstance(files, list)
-    assert len(files) > 0
+    assert len(files) == 2
     # Check that firefox is in the list
     assert any("firefox.desktop" in f for f in files)
+    assert any("code.desktop" in f for f in files)
 
 
 def test_find_desktop_files_custom_dir():
