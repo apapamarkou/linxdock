@@ -327,29 +327,47 @@ def test_trash_context_menu_enable_state(
 # ------------------------------------------------------------------ #
 
 
-def test_open_trash_uses_xdg_open(trash_icon, monkeypatch):
-    popen = Mock()
-    monkeypatch.setattr("linxdock.trash_icon.subprocess.Popen", popen)
+def test_open_trash_uses_open_uri(trash_icon, monkeypatch):
+    open_uri = Mock(return_value=True)
+    monkeypatch.setattr("linxdock.file_manager.open_uri", open_uri)
     trash_icon.open_trash()
-    args = popen.call_args[0][0]
-    assert args[:2] == ["xdg-open", "trash:///"]
+    open_uri.assert_called_once_with("trash:///")
 
 
-def test_open_trash_falls_back_to_qt(trash_icon, monkeypatch):
+def test_open_in_files_menu_item_calls_open_uri(trash_icon, monkeypatch):
+    from linxdock import context_menu as cm
+
+    monkeypatch.setattr("linxdock.layer_shell.layer_shell_active", lambda: False)
+    open_uri = Mock(return_value=True)
+    monkeypatch.setattr("linxdock.file_manager.open_uri", open_uri)
+    menu = cm.create_trash_context_menu(trash_icon)
+    next(a for a in menu.actions() if a.text() == "Open in Files").trigger()
+    open_uri.assert_called_once_with("trash:///")
+    menu.close()
+    menu.deleteLater()
+
+
+def test_open_uri_falls_back_to_gio_open_then_xdg_open(monkeypatch):
+    from linxdock import file_manager
+
+    monkeypatch.setattr(file_manager, "_open_with_gio_handler", lambda uri: False)
+    popen = Mock(side_effect=[FileNotFoundError, Mock()])
+    monkeypatch.setattr(file_manager.subprocess, "Popen", popen)
+    monkeypatch.setenv("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")
+    assert file_manager.open_uri("trash:///") is True
+    assert popen.call_args_list[0][0][0] == ["gio", "open", "trash:///"]
+    assert popen.call_args_list[1][0][0] == ["xdg-open", "trash:///"]
+    assert "QT_WAYLAND_SHELL_INTEGRATION" not in popen.call_args[1]["env"]
+
+
+def test_open_uri_returns_false_when_nothing_available(monkeypatch):
+    from linxdock import file_manager
+
+    monkeypatch.setattr(file_manager, "_open_with_gio_handler", lambda uri: False)
     monkeypatch.setattr(
-        "linxdock.trash_icon.subprocess.Popen",
-        Mock(side_effect=FileNotFoundError),
+        file_manager.subprocess, "Popen", Mock(side_effect=FileNotFoundError)
     )
-    from PyQt6.QtGui import QDesktopServices
-
-    opened = []
-    monkeypatch.setattr(
-        QDesktopServices,
-        "openUrl",
-        staticmethod(lambda url: opened.append(url.toString())),
-    )
-    trash_icon.open_trash()
-    assert opened == ["trash:///"]
+    assert file_manager.open_uri("trash:///") is False
 
 
 def test_empty_trash_direct_uses_gio(trash_icon, monkeypatch):

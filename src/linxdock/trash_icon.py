@@ -1,7 +1,6 @@
 """Trash icon with drag-accept."""
 
 import logging
-import os
 import subprocess
 from pathlib import Path
 
@@ -86,18 +85,10 @@ class TrashIcon(QWidget):
 
     def open_trash(self):
         """Open the trash in the default file manager."""
-        try:
-            env = os.environ.copy()
-            env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
-            subprocess.Popen(["xdg-open", "trash:///"], env=env)
-            logger.info("Opened trash via xdg-open")
-        except FileNotFoundError:
-            # xdg-open not available; fall back to Qt
-            from PyQt6.QtCore import QUrl
-            from PyQt6.QtGui import QDesktopServices
+        from .file_manager import open_uri
 
-            QDesktopServices.openUrl(QUrl("trash:///"))
-            logger.info("Opened trash via QDesktopServices (xdg-open not found)")
+        if not open_uri("trash:///"):
+            logger.warning("Could not open the trash")
 
     def empty_trash(self):
         """Ask for confirmation then permanently delete all trash items."""
