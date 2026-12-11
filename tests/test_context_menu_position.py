@@ -159,3 +159,67 @@ def test_dock_context_menu_x11_different_click_positions_return_menu(qapp_sessio
         menu.deleteLater()
 
     dock_bar.close()
+
+
+# ---------------------------------------------------------------------------
+# Properties feature removed (Req 6.1, 6.2)
+# ---------------------------------------------------------------------------
+def _fake_icon(qapp_session):
+    from linxdock.context_menu import create_icon_context_menu  # noqa: F401
+
+    icon = QWidget()
+    app = MagicMock()
+    app.window_ids = []
+    app.window_titles = {}
+    app.actions = {}
+    app.is_running = False
+    app.is_pinned = True
+    icon.app_entry = app
+    icon.launch_app = lambda: None
+    return icon
+
+
+def _labels(items):
+    return [i[0] for i in items if isinstance(i, tuple)]
+
+
+def test_icon_menu_has_no_properties_in_overlay_mode(qapp_session):
+    """Validates: Requirements 6.1"""
+    from linxdock.context_menu import create_icon_context_menu
+
+    icon = _fake_icon(qapp_session)
+    win = QWidget()
+    win.local_to_screen = lambda pt: pt
+    captured = []
+    with (
+        patch("linxdock.layer_shell.layer_shell_active", return_value=True),
+        patch.object(icon, "window", return_value=win),
+        patch(
+            "linxdock.context_menu._show_overlay_menu",
+            side_effect=lambda items, *a, **k: captured.append(items),
+        ),
+    ):
+        create_icon_context_menu(icon, icon)
+    labels = _labels(captured[0])
+    assert labels and not any("propert" in label.lower() for label in labels)
+
+
+def test_icon_menu_has_no_properties_in_native_mode(qapp_session):
+    """Validates: Requirements 6.1"""
+    from linxdock.context_menu import create_icon_context_menu
+
+    icon = _fake_icon(qapp_session)
+    with patch("linxdock.layer_shell.layer_shell_active", return_value=False):
+        menu = create_icon_context_menu(icon, icon)
+    texts = [a.text() for a in menu.actions()]
+    assert texts and not any("propert" in t.lower() for t in texts)
+
+
+def test_dialog_runner_rejects_properties(capsys):
+    """Validates: Requirements 6.2"""
+    from linxdock import dialog_runner
+
+    assert not hasattr(dialog_runner, "run_properties")
+    with patch("PyQt6.QtWidgets.QApplication"):
+        assert dialog_runner.main(["properties", "/tmp/x.desktop"]) == 2
+    assert "unknown dialog: properties" in capsys.readouterr().err

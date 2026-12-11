@@ -11,7 +11,6 @@ Usage:
     python -m <pkg>.dialog_runner <dialog> [args...]
 
 Dialogs:
-    properties <desktop_path>          (no result)
     appchooser <exclude-json>          → chosen .desktop path or null
     preferences                         (saves config; dock reloads via watcher)
 
@@ -27,17 +26,6 @@ logger = logging.getLogger(__name__)
 
 def _emit(result):
     print(json.dumps({"result": result}), flush=True)
-
-
-def run_properties(desktop_path: str) -> None:
-    from .context_menu import show_properties
-    from .desktop_entry import parse_desktop_file
-
-    app = parse_desktop_file(desktop_path)
-    if app is None:
-        logger.error(f"properties: cannot parse {desktop_path}")
-        return
-    show_properties(app, None)
 
 
 def run_appchooser(exclude: list[str]) -> None:
@@ -165,12 +153,6 @@ def main(argv=None) -> int:
     _app = QApplication(argv)
 
     dialog = argv[0]
-    if dialog == "properties":
-        if len(argv) < 2:
-            return 2
-        run_properties(argv[1])
-        _emit(True)
-        return 0
     if dialog == "appchooser":
         exclude = json.loads(argv[1]) if len(argv) > 1 else []
         run_appchooser(exclude)
@@ -209,7 +191,7 @@ def spawn_dialog(
     """Run a dialog in a child process with a clean (non-layer-shell) env.
 
     Args:
-        dialog: 'properties' | 'appchooser' | 'preferences'
+        dialog: 'appchooser' | 'preferences'
         args: extra argv for the dialog
         on_result: callback(result) with the JSON 'result' value (may be None)
         on_finished: callback(exit_code) always invoked at the end

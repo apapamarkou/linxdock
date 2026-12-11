@@ -558,3 +558,91 @@ def test_pad_calculation(dock_bar):
 def test_spacing_calculation(dock_bar):
     """Test _spacing returns appearance icon_spacing."""
     assert dock_bar._spacing == dock_bar.config.appearance.icon_spacing
+
+
+# ------------------------------------------------------------------ #
+# Trash scanner shutdown (no "QThread: Destroyed while running")
+# ------------------------------------------------------------------ #
+
+
+@pytest.fixture
+def blocking_scan(monkeypatch, tmp_path):
+    """Make TrashScannerThread._scan block until released (bounded wait)."""
+    import threading
+
+    from linxdock.trash_scanner_thread import TrashScannerThread
+
+    monkeypatch.setattr("pathlib.Path.home", classmethod(lambda cls: tmp_path))
+    release = threading.Event()
+    started = threading.Event()
+
+    def _blocked_scan(self):
+        started.set()
+        release.wait(timeout=5)
+        return True
+
+    monkeypatch.setattr(TrashScannerThread, "_scan", _blocked_scan)
+
+    def release_soon(delay=0.2):
+        threading.Timer(delay, release.set).start()
+
+    yield started, release, release_soon
+    release.set()
+
+
+def test_destroying_dock_bar_joins_trash_scanner(
+    qapp, config, mock_parse_desktop, blocking_scan
+):
+    """Closing the bar mid-scan waits for the scanner thread to finish."""
+    started, _release, release_soon = blocking_scan
+    bar = DockBar(None, config)
+    icon = bar.trash_icon
+    scanner = icon._scanner
+    assert scanner is not None
+    assert started.wait(timeout=5)
+    assert scanner.isRunning()
+
+    release_soon()
+    destroy_widget(bar)
+
+    assert scanner.isFinished()
+    assert not scanner.isRunning()
+    assert icon._scanner is None
+
+
+def test_stop_scanner_is_idempotent(qapp, config, mock_parse_desktop, blocking_scan):
+    started, _release, release_soon = blocking_scan
+    bar = DockBar(None, config)
+    icon = bar.trash_icon
+    scanner = icon._scanner
+    assert started.wait(timeout=5)
+
+    release_soon()
+    icon.stop_scanner()
+    icon.stop_scanner()
+
+    assert icon._scanner is None
+    assert not scanner.isRunning()
+    destroy_widget(bar)
+
+
+def test_start_scanner_waits_for_running_scanner(
+    qapp, config, mock_parse_desktop, blocking_scan
+):
+    started, release, release_soon = blocking_scan
+    bar = DockBar(None, config)
+    icon = bar.trash_icon
+    old = icon._scanner
+    assert started.wait(timeout=5)
+    assert old.isRunning()
+
+    release_soon()
+    icon._start_scanner()
+
+    assert old.isFinished()  # joined, not dropped while running
+    assert icon._scanner is not None
+    assert icon._scanner is not old
+
+    release.set()
+    destroy_widget(bar)
+    assert icon._scanner is None

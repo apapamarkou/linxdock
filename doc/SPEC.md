@@ -447,7 +447,6 @@ class DockBar(QWidget):
 2. .desktop file Actions (e.g., "New Private Window")
 3. Pin/Unpin toggle
 4. Close Window / Close All Windows (if running)
-5. Properties (show app info dialog)
 
 **Empty Area Context Menu:**
 1. Add Application...
@@ -510,10 +509,6 @@ def create_icon_context_menu(icon: AppIcon, parent: QWidget) -> QMenu:
         close_action = menu.addAction(QIcon.fromTheme("window-close"), close_text)
         close_action.triggered.connect(icon.close_all_windows)
     
-    # Properties
-    menu.addSeparator()
-    props_action = menu.addAction(QIcon.fromTheme("document-properties"), "Properties")
-    props_action.triggered.connect(lambda: show_app_properties_dialog(app, parent))
     
     return menu
 

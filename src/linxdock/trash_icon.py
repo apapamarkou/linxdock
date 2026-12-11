@@ -47,12 +47,26 @@ class TrashIcon(QWidget):
         """Trigger an async trash scan; icon updates when scan_complete fires."""
         self._start_scanner()
 
+    def stop_scanner(self) -> None:
+        """Stop and join the scanner thread (idempotent).
+
+        Waits without a timeout: the scan is a quick directory listing, and a
+        QThread must never be destroyed while still running.
+        """
+        scanner = self._scanner
+        if scanner is None:
+            return
+        try:
+            scanner.scan_complete.disconnect()
+        except TypeError:
+            pass
+        scanner.quit()
+        scanner.wait()
+        self._scanner = None
+
     def _start_scanner(self):
         """Start a TrashScannerThread, replacing any in-flight scan."""
-        if self._scanner is not None and self._scanner.isRunning():
-            self._scanner.scan_complete.disconnect()
-            self._scanner.quit()
-            self._scanner.wait(500)
+        self.stop_scanner()
         self._scanner = TrashScannerThread()
         self._scanner.scan_complete.connect(self._on_scan_complete)
         self._scanner.start()
@@ -301,10 +315,7 @@ class TrashIcon(QWidget):
 
     def closeEvent(self, event):
         """Stop any running scanner thread before closing."""
-        if self._scanner is not None and self._scanner.isRunning():
-            self._scanner.scan_complete.disconnect()
-            self._scanner.quit()
-            self._scanner.wait(1000)
+        self.stop_scanner()
         super().closeEvent(event)
 
     def contextMenuEvent(self, event):

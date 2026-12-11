@@ -427,8 +427,6 @@ Each module has a single, well-defined responsibility:
 6. **Separator**
 7. **Close Window** (if single window)
 8. **Close All Windows** (if multiple windows)
-9. **Separator**
-10. **Properties** (show .desktop file info dialog)
 
 **Dock Context Menu Actions:**
 1. **Add Application...** → QFileDialog to select .desktop file

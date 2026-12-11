@@ -24,7 +24,6 @@ When a user right-clicks an app icon in the dock, the context menu will display:
 3. **Desktop Actions** (e.g., "New Window", "New Private Window")
 4. Pin/Unpin from Dock
 5. Close Window(s)
-6. Properties
 
 ## Desktop File Format
 

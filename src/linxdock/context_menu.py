@@ -3,13 +3,8 @@
 import logging
 import os
 
-from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
-    QFormLayout,
-    QLabel,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -145,67 +140,6 @@ def _close_all_windows(icon_widget, app):
         window_control.close_window(wid)
 
 
-# ------------------------------------------------------------------ #
-#  Properties dialog
-# ------------------------------------------------------------------ #
-
-
-def show_properties(app, parent=None):
-    """Show an app properties dialog.
-
-    Parent is intentionally set to None on Wayland to avoid inheriting the
-    layer-shell window geometry (which would make the dialog fill the screen).
-    """
-    from PyQt6.QtCore import QSize
-    from PyQt6.QtGui import QGuiApplication
-
-    # On Wayland the dock window IS the layer-shell surface; using it as the
-    # QDialog parent causes the compositor to size the dialog identically.
-    # Pass None so the dialog is an independent top-level window.
-    dlg_parent = None
-    if QGuiApplication.platformName() != "wayland":
-        dlg_parent = parent  # X11: native parenting is fine
-
-    dlg = QDialog(dlg_parent)
-    dlg.setWindowTitle(f"{app.name} — Properties")
-    dlg.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowCloseButtonHint)
-    dlg.setFixedWidth(460)
-    dlg.setStyleSheet(
-        "QDialog { background-color: rgba(30,30,46,245); color: white; }"
-        " QLabel { color: rgba(255,255,255,200); }"
-    )
-
-    layout = QFormLayout(dlg)
-    layout.setContentsMargins(16, 16, 16, 16)
-    layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-
-    from .icon_theme import get_icon
-
-    icon_label = QLabel()
-    icon = get_icon(app.icon_name, 48)
-    icon_label.setPixmap(icon.pixmap(QSize(48, 48)))
-    layout.addRow("Icon:", icon_label)
-
-    layout.addRow("Name:", QLabel(app.name))
-    layout.addRow("Desktop file:", QLabel(app.desktop_path))
-    layout.addRow("Exec:", QLabel(app.exec_cmd or "—"))
-    layout.addRow("Icon name:", QLabel(app.icon_name))
-    layout.addRow("StartupWMClass:", QLabel(app.startup_wm_class or "—"))
-    layout.addRow("Running:", QLabel("Yes" if app.is_running else "No"))
-    layout.addRow("Windows:", QLabel(str(len(app.window_ids))))
-    if app.actions:
-        layout.addRow("Actions:", QLabel(", ".join(app.actions.keys())))
-
-    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-    buttons.rejected.connect(dlg.reject)
-    buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(dlg.accept)
-    layout.addRow(buttons)
-
-    dlg.adjustSize()
-    dlg.exec()
-    logger.debug(f"Showed properties for {app.name}")
-
-
 def show_about(parent=None):
     """Show the About dialog.
 
@@ -260,16 +194,6 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
 
     def _close():
         _close_all_windows(icon_widget, app)
-
-    def _props():
-        # In layer-shell mode every in-process dialog becomes a fullscreen
-        # layer surface, so show Properties in a clean child process.
-        if layer_shell_active():
-            from .dialog_runner import spawn_dialog
-
-            spawn_dialog("properties", [app.desktop_path])
-        else:
-            show_properties(app, icon_widget.window() if icon_widget.parent() else None)
 
     window_count = len(app.window_ids)
     if window_count == 1:
@@ -327,8 +251,6 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         if close_text:
             items.append(_SEP)
             items.append((close_text, _close, True))
-        items.append(_SEP)
-        items.append(("Properties", _props, True))
 
         dock_window = icon_widget.window()
         anchor = dock_window.local_to_screen(
@@ -384,9 +306,6 @@ def create_icon_context_menu(icon_widget, parent) -> "QMenu | None":
         menu.addSeparator()
         close_action = menu.addAction(QIcon.fromTheme("window-close"), close_text)
         close_action.triggered.connect(_close)
-    menu.addSeparator()
-    props_action = menu.addAction(QIcon.fromTheme("document-properties"), "Properties")
-    props_action.triggered.connect(_props)
     return menu
 
 

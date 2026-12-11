@@ -137,8 +137,6 @@ Same as left dock, mirrored to right edge
               │ ⊟ Unpin from Dock       │  (or "Pin to Dock" if not pinned)
               │ ─────────────────────── │
               │ × Close All Windows (3) │  (if running)
-              │ ─────────────────────── │
-              │ ⚙ Properties            │
               └─────────────────────────┘
 
 Right-click on app icon shows context menu with:
@@ -146,7 +144,6 @@ Right-click on app icon shows context menu with:
 - .desktop Actions (if any)
 - Pin/Unpin toggle
 - Close windows (if running)
-- Properties dialog
 ```
 
 ### Context Menu on Empty Dock Area
