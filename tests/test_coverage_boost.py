@@ -429,10 +429,16 @@ class TestDropFilesIntoFolder:
 class TestOpenPath:
     def test_calls_xdg_open(self, tmp_path):
         from linxdock.folder_scanner import _open_path
+        import subprocess
 
         with patch("subprocess.Popen") as mock_popen:
             _open_path(str(tmp_path))
-            mock_popen.assert_called_once_with(["xdg-open", str(tmp_path)])
+            mock_popen.assert_called_once_with(
+                ["xdg-open", str(tmp_path)],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
 
     def test_oserror_logged(self):
         from linxdock.folder_scanner import _open_path

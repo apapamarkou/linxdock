@@ -42,7 +42,12 @@ def _open_path(path: str) -> None:
     import subprocess
 
     try:
-        subprocess.Popen(["xdg-open", path])
+        subprocess.Popen(
+            ["xdg-open", path],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         logger.debug("xdg-open %s", path)
     except OSError as exc:
         logger.warning("xdg-open failed for %s: %s", path, exc)

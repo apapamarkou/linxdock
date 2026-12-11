@@ -285,7 +285,7 @@ class DockWindow(QWidget):
                 return
             wid = int(self.winId())
             x0, x1 = geo.x(), geo.x() + geo.width() - 1
-            subprocess.Popen(
+            subprocess.run(
                 [
                     "xprop",
                     "-id",
@@ -297,8 +297,8 @@ class DockWindow(QWidget):
                     "_NET_WM_STRUT_PARTIAL",
                     f"0, 0, 0, {panel_h}, 0, 0, 0, 0, 0, 0, {x0}, {x1}",
                 ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError) as e:
             logger.debug(f"strut failed: {e}")

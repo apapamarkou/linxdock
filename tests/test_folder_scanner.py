@@ -1,9 +1,11 @@
 """Unit tests for folder_scanner._recent_files — Requirement 5.1, 5.2, 5.3."""
 
+import subprocess
 import time
+from unittest.mock import patch, MagicMock
 
 
-from linxdock.folder_scanner import _recent_files
+from linxdock.folder_scanner import _recent_files, _open_path
 
 
 def test_dirs_before_files(tmp_path):
@@ -107,3 +109,17 @@ def test_dirs_included_in_results(tmp_path):
     names = {p.name for p in result}
     assert "subdir" in names
     assert "file.txt" in names
+
+
+def test_open_path_popen_args():
+    """_open_path uses start_new_session=True and DEVNULL for stdout/stderr."""
+    with patch("subprocess.Popen") as mock_popen:
+        mock_popen.return_value = MagicMock()
+        _open_path("/tmp/test.txt")
+
+        mock_popen.assert_called_once()
+        args, kwargs = mock_popen.call_args
+        assert args[0] == ["xdg-open", "/tmp/test.txt"]
+        assert kwargs["start_new_session"] is True
+        assert kwargs["stdout"] == subprocess.DEVNULL
+        assert kwargs["stderr"] == subprocess.DEVNULL
