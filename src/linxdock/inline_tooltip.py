@@ -85,6 +85,10 @@ class _TooltipFilter(QObject):
 
     def eventFilter(self, obj, event):  # noqa: N802
         t = event.type()
+        if not layer_shell_active():
+            return False  # native tooltip handles it
+        if self._widget.toolTip():
+            self._widget.setToolTip("")  # layer-shell came up after install
         if t == QEvent.Type.Enter:
             self._timer.start()
         elif t in (QEvent.Type.Leave, QEvent.Type.MouseButtonPress):
@@ -95,15 +99,17 @@ class _TooltipFilter(QObject):
 
 
 def install_tooltip(widget: QWidget, text: str, host_is_parent: bool = False) -> None:
-    """Show ``text`` on hover: inline under layer-shell, native otherwise."""
-    if layer_shell_active():
-        widget.setToolTip("")
-        flt = getattr(widget, "_inline_tooltip_filter", None)
-        if flt is None:
-            flt = _TooltipFilter(widget, text, host_is_parent)
-            widget._inline_tooltip_filter = flt
-            widget.installEventFilter(flt)
-        else:
-            flt.text = text
+    """Show ``text`` on hover: inline under layer-shell, native otherwise.
+
+    The choice is made at hover time, since widgets may be created before
+    layer-shell is applied; native tooltip windows under layer-shell become
+    full-screen surfaces.
+    """
+    widget.setToolTip("" if layer_shell_active() else text)
+    flt = getattr(widget, "_inline_tooltip_filter", None)
+    if flt is None:
+        flt = _TooltipFilter(widget, text, host_is_parent)
+        widget._inline_tooltip_filter = flt
+        widget.installEventFilter(flt)
     else:
-        widget.setToolTip(text)
+        flt.text = text
