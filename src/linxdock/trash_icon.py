@@ -174,19 +174,15 @@ class TrashIcon(QWidget):
         self.update_icon()
 
     def dragEnterEvent(self, event):
-        """Accept local file drops and app reorder drops."""
+        """Accept local file drops. Reorder drags are handled by the DockBar."""
         mime = event.mimeData()
         has_local_files = mime.hasUrls() and any(
             url.isLocalFile() for url in mime.urls()
         )
-        if has_local_files or mime.hasFormat("application/x-linxdock-reorder"):
+        if has_local_files:
             event.acceptProposedAction()
-            # Only show the hover ring for local file drops; reorder drag hover
-            # is managed by the DockBar so it only activates when the cursor is
-            # actually over the TrashIcon geometry (Req 3.3).
-            if has_local_files:
-                self.drag_hover = True
-                self.update()
+            self.drag_hover = True
+            self.update()
         else:
             event.ignore()
 
@@ -211,14 +207,6 @@ class TrashIcon(QWidget):
             ]
             if paths:
                 self.move_files_to_trash(paths)
-            event.acceptProposedAction()
-
-        elif mime.hasFormat("application/x-linxdock-reorder"):
-            # Unpin app
-            desktop_path = bytes(mime.data("application/x-linxdock-reorder")).decode(
-                "utf-8"
-            )
-            self.unpin_app(desktop_path)
             event.acceptProposedAction()
 
         else:

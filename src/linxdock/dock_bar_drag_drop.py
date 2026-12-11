@@ -18,8 +18,20 @@ Expects the following on ``self``:
 """
 
 import logging
+from dataclasses import dataclass
+from typing import Literal
 
 logger = logging.getLogger(__name__)
+
+_GHOST_KINDS = ("pinned", "folder")
+
+
+@dataclass(frozen=True)
+class DropTarget:
+    """Classification of a drag cursor position."""
+
+    kind: Literal["pinned", "folder", "trash", "folder_icon", "app_icon", "none"]
+    index: int | None = None
 
 
 class DockBarDragDrop:
@@ -77,14 +89,16 @@ class DockBarDragDrop:
             self.insertion_index = idx
             if ghost_pixmap is not None:
                 self._start_ghost(ghost_pixmap, idx, dp)
+                self._last_target = DropTarget("pinned", idx)
         elif mime.hasFormat("application/x-linxdock-folder"):
             # Folder reorder drag
             payload = bytes(mime.data("application/x-linxdock-folder")).decode("utf-8")
             idx = self._get_folder_drop_index(event.position().toPoint().x(), payload)
             self.insertion_index = idx
             ghost_pixmap = self._folder_pixmap_for_payload(payload)
-            if ghost_pixmap is not None:
-                self._start_ghost(ghost_pixmap, None)
+            if ghost_pixmap is not None and idx >= 0:
+                self._start_ghost(ghost_pixmap, idx, payload)
+                self._last_target = DropTarget("folder", idx)
             event.acceptProposedAction()
         elif mime.hasUrls():
             event.acceptProposedAction()
@@ -136,35 +150,80 @@ class DockBarDragDrop:
             else:
                 event.ignore()
             return
-        if event.mimeData().hasFormat("application/x-linxdock-folder"):
-            payload = bytes(
-                event.mimeData().data("application/x-linxdock-folder")
-            ).decode("utf-8")
-            new_idx = self._get_folder_drop_index(
-                event.position().toPoint().x(), payload
-            )
-            if new_idx != self.insertion_index:
-                self.insertion_index = new_idx
-                self._update_ghost(new_idx)
-            self.update()
-            event.acceptProposedAction()
-            return
-        is_reorder = event.mimeData().hasFormat("application/x-linxdock-reorder")
-        new_idx = self._get_drop_index(
-            event.position().toPoint().x(), is_reorder=is_reorder
-        )
-        if new_idx != self.insertion_index:
-            self.insertion_index = new_idx
-            self._update_ghost(new_idx)
+        mime = event.mimeData()
+        pos = event.position().toPoint()
+        payload = ""
+        if mime.hasFormat("application/x-linxdock-folder"):
+            kind = "folder"
+            payload = bytes(mime.data("application/x-linxdock-folder")).decode("utf-8")
+        elif mime.hasFormat("application/x-linxdock-reorder"):
+            kind = "reorder"
+        elif mime.hasFormat("application/x-linxdock-pin"):
+            kind = "pin"
+        else:
+            kind = "desktop_path"
+        target = self.classify_drop(pos.x(), pos.y(), kind, payload)
+        prev = getattr(self, "_last_target", None)
+        if target != prev:
+            prev_ghost = prev is not None and prev.kind in _GHOST_KINDS
+            if target.kind in _GHOST_KINDS:
+                self.insertion_index = target.index
+                if prev_ghost:
+                    self._update_ghost(target.index)
+                elif getattr(self, "_drag_ghost_pixmap", None) is not None:
+                    self._start_ghost(
+                        self._drag_ghost_pixmap,
+                        target.index,
+                        self._drag_ghost_path,
+                    )
+            elif prev_ghost:
+                self._stop_ghost()
+            self._last_target = target
         # Req 3.3: trash-delete visual state only when cursor is over TrashIcon.
         if self.trash_icon:
-            pos = event.position().toPoint()
             over_trash = self._icon_at(pos.x(), pos.y()) is self.trash_icon
             if over_trash != self.trash_icon.drag_hover:
                 self.trash_icon.drag_hover = over_trash
                 self.trash_icon.update()
         self.update()
-        event.acceptProposedAction()
+        if target.kind == "none":
+            event.ignore()
+        else:
+            event.acceptProposedAction()
+
+    def classify_drop(
+        self, x: int, y: int, mime_kind: str, payload: str = ""
+    ) -> DropTarget:
+        """Classify the cursor position as a valid drop target or "none"."""
+        from .folder_icon import HomeDirFolderIcon
+
+        over = self._icon_at(x, y)
+        over_trash = self.trash_icon is not None and over is self.trash_icon
+        if mime_kind == "folder":
+            idx = self._get_folder_drop_index(x, payload)
+            return DropTarget("folder", idx) if idx >= 0 else DropTarget("none")
+        if mime_kind in ("uri_dir", "uri_other"):
+            if over_trash:
+                return DropTarget("trash")
+            if isinstance(over, HomeDirFolderIcon):
+                return DropTarget("folder_icon")
+            if mime_kind == "uri_dir":
+                idx = self._get_folder_drop_index(x, "")
+                return DropTarget("folder", idx) if idx >= 0 else DropTarget("none")
+            if over is not None and hasattr(over, "app_entry"):
+                return DropTarget("app_icon")
+            return DropTarget("none")
+        if mime_kind == "reorder" and over_trash:
+            return DropTarget("trash")
+        if over_trash:
+            return DropTarget("none")
+        panel_w = self._compute_layout(self._scales)[0]
+        pl = self._panel_left(panel_w)
+        if x < pl or x > pl + panel_w:
+            return DropTarget("none")
+        return DropTarget(
+            "pinned", self._get_drop_index(x, is_reorder=mime_kind == "reorder")
+        )
 
     def dragLeaveEvent(self, event):
         if self._active_reorder_path is not None:
@@ -194,7 +253,14 @@ class DockBarDragDrop:
         mime = event.mimeData()
         if mime.hasFormat("application/x-linxdock-reorder"):
             dp = bytes(mime.data("application/x-linxdock-reorder")).decode("utf-8")
-            self.reorder_pinned_app(dp, self.insertion_index)
+            pos = event.position().toPoint()
+            if (
+                self.trash_icon is not None
+                and self._icon_at(pos.x(), pos.y()) is self.trash_icon
+            ):
+                self.unpin_app(dp)
+            else:
+                self.reorder_pinned_app(dp, self.insertion_index)
             event.acceptProposedAction()
         elif mime.hasFormat("application/x-linxdock-pin"):
             dp = bytes(mime.data("application/x-linxdock-pin")).decode("utf-8")
@@ -370,6 +436,8 @@ class DockBarDragDrop:
     ):
         """Begin the macOS-style ghost: open a slot at insertion_index."""
         self._ghost_pixmap = pixmap
+        self._drag_ghost_pixmap = pixmap
+        self._drag_ghost_path = dragged_path
         self._ghost_index = insertion_index if insertion_index is not None else 0
         self._ghost_slot_width = 0.0
         self._ghost_target_slot_width = float(self._base)
@@ -386,8 +454,6 @@ class DockBarDragDrop:
         if insertion_index == self._ghost_index:
             return
         if insertion_index is None or insertion_index < 0:
-            # Outside zone — just close the ghost
-            self._stop_ghost()
             return
         self._ghost_prev_index = self._ghost_index
         self._ghost_prev_slot_width = self._ghost_slot_width
@@ -404,5 +470,6 @@ class DockBarDragDrop:
         self._ghost_prev_slot_width = 0.0
         self._ghost_prev_index = -1
         self._dragged_desktop_path = None
+        self._last_target = None
         if not self._anim_timer.isActive():
             self._anim_timer.start()

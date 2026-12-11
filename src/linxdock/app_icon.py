@@ -384,6 +384,8 @@ class AppIcon(QWidget):
         # MoveAction even when the drop lands on the desktop (not the dock).
         # dragLeaveEvent on DockBar sets the flag when the cursor leaves the
         # dock surface; dropEvent on DockBar clears it when a drop lands inside.
+        # A drop accepted inside the dock (dropEvent) clears the flag, so the
+        # flag is only consumed when the drop was not accepted.
         if (
             self.app_entry.is_pinned
             and dock is not None

@@ -179,12 +179,11 @@ def test_drag_enter_accepts_local_file_url(trash_icon):
     assert trash_icon.drag_hover is True
 
 
-def test_drag_enter_accepts_reorder_mime(trash_icon):
-    # Req 3.3: drag_hover is NOT set for reorder drags; the DockBar manages it
-    # based on cursor-over-TrashIcon hit-test.
+def test_drag_enter_rejects_reorder_mime(trash_icon):
+    # Req 1: reorder drops on the trash are handled by DockBar.dropEvent only.
     ev = _drag_enter(_mime_with_format("application/x-linxdock-reorder"))
     trash_icon.dragEnterEvent(ev)
-    assert ev.isAccepted()
+    assert not ev.isAccepted()
     assert trash_icon.drag_hover is False
 
 
@@ -311,24 +310,12 @@ def test_drop_unrelated_mime_is_ignored(trash_icon, monkeypatch):
     assert trash_icon.drag_hover is False
 
 
-def test_drop_reorder_mime_unpins_app(qapp_session, home, fake_scanner, trash_icon):
-    from PyQt6.QtWidgets import QWidget
-
-    class FakeDockBar(QWidget):
-        pass
-
-    parent = FakeDockBar()
-    parent.unpin_app = Mock()
-    trash_icon.setParent(parent)
+def test_drop_reorder_mime_is_ignored_by_trash_icon(trash_icon):
     ev = _drop(
         _mime_with_format("application/x-linxdock-reorder", b"/apps/app.desktop")
     )
     trash_icon.dropEvent(ev)
-    assert ev.isAccepted()
-    parent.unpin_app.assert_called_once_with("/apps/app.desktop")
-    assert trash_icon.drag_hover is False
-    parent.close()
-    parent.deleteLater()
+    assert not ev.isAccepted()
 
 
 def test_drop_clears_hover_state_even_when_ignored(trash_icon, monkeypatch):

@@ -81,6 +81,9 @@ class DockBar(
         self._dragged_desktop_path: str | None = None
         self._ghost_prev_index: int = -1
         self._ghost_prev_slot_width: float = 0.0
+        self._last_target = None
+        self._drag_ghost_pixmap = None
+        self._drag_ghost_path: str | None = None
 
         # Desktop path of a pinned icon whose drag just left the dock surface.
         # Set by dragLeaveEvent, cleared by dropEvent (drop landed inside dock).

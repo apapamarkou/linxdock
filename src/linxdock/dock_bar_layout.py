@@ -27,6 +27,32 @@ def slot_width(icon, base_size: int) -> int:
     return base_size
 
 
+def _is_dragged_slot(icon, dragged_path: str | None) -> bool:
+    """True if ``icon`` is the slot being dragged (pinned app or home folder)."""
+    if dragged_path is None:
+        return False
+    if dragged_path.startswith("home:"):
+        fp = getattr(icon, "folder_path", None)
+        return fp is not None and "home:" + fp == dragged_path
+    return hasattr(icon, "app_entry") and icon.app_entry.desktop_path == dragged_path
+
+
+def _folder_insert_at(real_slot_map: list, slots: list, ghost_idx: int, total: int):
+    """Position in the working slot list for a folder ghost at folder index."""
+    from .folder_icon import HomeDirFolderIcon
+
+    pos = [
+        j
+        for j, oi in enumerate(real_slot_map)
+        if oi != -1 and isinstance(slots[oi], HomeDirFolderIcon)
+    ]
+    if not pos:
+        return total
+    if ghost_idx < len(pos):
+        return pos[max(ghost_idx, 0)]
+    return pos[-1] + 1
+
+
 def compute_layout(
     slots: list,
     scales: list[float],
@@ -62,11 +88,7 @@ def compute_layout(
     slot_widths: list[int] = []
     real_slot_map: list[int] = []  # -1 for ghost slots
     for i, (icon, sc) in enumerate(zip(slots, scales)):
-        is_dragged = (
-            dragged_desktop_path is not None
-            and hasattr(icon, "app_entry")
-            and icon.app_entry.desktop_path == dragged_desktop_path
-        )
+        is_dragged = _is_dragged_slot(icon, dragged_desktop_path)
         if is_dragged:
             continue
         slot_widths.append(max(1, int(slot_width(icon, base) * sc)))
@@ -76,6 +98,12 @@ def compute_layout(
         """Index in the current slot_widths/real_slot_map where a ghost at
         pinned-app-slot position ghost_idx should be inserted.
         Skips existing ghost sentinel entries (-1) when counting pinned apps."""
+        if dragged_desktop_path is not None and dragged_desktop_path.startswith(
+            "home:"
+        ):
+            return _folder_insert_at(
+                real_slot_map, slots, ghost_idx, len(real_slot_map)
+            )
         pinned_app_count = 0
         for j, orig_i in enumerate(real_slot_map):
             if orig_i == -1:
@@ -148,17 +176,19 @@ def compute_layout_vertical(
     slot_heights: list[int] = []
     real_slot_map: list[int] = []
     for i, (icon, sc) in enumerate(zip(slots, scales)):
-        is_dragged = (
-            dragged_desktop_path is not None
-            and hasattr(icon, "app_entry")
-            and icon.app_entry.desktop_path == dragged_desktop_path
-        )
+        is_dragged = _is_dragged_slot(icon, dragged_desktop_path)
         if is_dragged:
             continue
         slot_heights.append(max(1, int(slot_width(icon, base) * sc)))
         real_slot_map.append(i)
 
     def _find_insert_at(ghost_idx: int) -> int:
+        if dragged_desktop_path is not None and dragged_desktop_path.startswith(
+            "home:"
+        ):
+            return _folder_insert_at(
+                real_slot_map, slots, ghost_idx, len(real_slot_map)
+            )
         pinned_app_count = 0
         for j, orig_i in enumerate(real_slot_map):
             if orig_i == -1:

@@ -256,7 +256,141 @@ def test_trash_icon_drag_enter_no_hover_for_reorder(qapp):
     assert (
         icon.drag_hover is False
     ), "TrashIcon must NOT set drag_hover for reorder drags (DockBar manages it)"
-    assert ev.isAccepted(), "Event should still be accepted for reorder"
+    assert not ev.isAccepted(), "Reorder drags are handled by DockBar, not TrashIcon"
 
     icon.close()
     icon.deleteLater()
+
+
+def test_invalid_area_closes_ghost_once_and_ignores(dock_bar, monkeypatch):
+    """Req 3.2-3.5: ghost closes once on entering invalid area; event ignored."""
+    from unittest.mock import MagicMock
+
+    from linxdock.dock_bar_drag_drop import DropTarget
+
+    _setup_bar_with_icons(dock_bar, app_count=2)
+    dock_bar.trash_icon = None
+    stop = MagicMock(side_effect=dock_bar._stop_ghost)
+    monkeypatch.setattr(dock_bar, "_stop_ghost", stop)
+    start = MagicMock()
+    update = MagicMock()
+    monkeypatch.setattr(dock_bar, "_start_ghost", start)
+    monkeypatch.setattr(dock_bar, "_update_ghost", update)
+    dock_bar._last_target = DropTarget("pinned", 0)
+    dock_bar._drag_ghost_pixmap = object()
+    dock_bar._drag_ghost_path = "/apps/app0.desktop"
+    monkeypatch.setattr(
+        dock_bar, "classify_drop", lambda x, y, k, p="": DropTarget("none")
+    )
+    mime = _make_reorder_mime()
+    for _ in range(3):
+        ev = _make_drag_move_event(5000, 24, mime)
+        dock_bar.dragMoveEvent(ev)
+        assert not ev.isAccepted()
+    assert stop.call_count == 1
+    start.assert_not_called()
+    update.assert_not_called()
+
+    monkeypatch.setattr(
+        dock_bar, "classify_drop", lambda x, y, k, p="": DropTarget("pinned", 1)
+    )
+    ev = _make_drag_move_event(50, 24, mime)
+    dock_bar.dragMoveEvent(ev)
+    assert ev.isAccepted()
+    start.assert_called_once()
+    assert start.call_args.args[1] == 1
+
+
+# ------------------------------------------------------------------ #
+#  Folder drag ghost (Req 4.1-4.5)
+# ------------------------------------------------------------------ #
+
+
+def _folder_mock(path: str):
+    from linxdock.folder_icon import HomeDirFolderIcon
+
+    ic = MagicMock(spec=HomeDirFolderIcon)
+    ic.folder_path = path
+    return ic
+
+
+def _layout(slots, dragged, ghost_index=0, ghost_w=0.0):
+    from linxdock.dock_bar_layout import compute_layout
+
+    return compute_layout(
+        slots,
+        [1.0] * len(slots),
+        48,
+        6,
+        8,
+        ghost_index,
+        ghost_w,
+        ghost_w,
+        -1,
+        0.0,
+        dragged,
+        [],
+    )
+
+
+def test_folder_drag_collapses_dragged_slot_and_places_ghost():
+    f = [_folder_mock(f"/h/{n}") for n in "abc"]
+    full = _layout(f, None)
+    collapsed = _layout(f, "home:/h/b")
+    assert collapsed[4] == [0, 2]
+    assert collapsed[0] < full[0]
+    ghost = _layout(f, "home:/h/b", ghost_index=1, ghost_w=48.0)
+    assert ghost[4] == [0, -1, 2]
+    assert ghost[2] == 1
+
+
+def test_folder_drag_ghost_at_end_follows_last_folder():
+    f = [_folder_mock(f"/h/{n}") for n in "ab"]
+    ghost = _layout(f, "home:/h/a", ghost_index=1, ghost_w=48.0)
+    assert ghost[4] == [1, -1]
+
+
+def test_folder_drag_enter_starts_ghost_with_home_path(dock_bar, monkeypatch):
+    start = MagicMock()
+    monkeypatch.setattr(dock_bar, "_start_ghost", start)
+    monkeypatch.setattr(dock_bar, "_get_folder_drop_index", lambda x, p: 0)
+    monkeypatch.setattr(dock_bar, "_folder_pixmap_for_payload", lambda p: object())
+    from PyQt6.QtCore import QByteArray, QMimeData
+
+    mime = QMimeData()
+    mime.setData("application/x-linxdock-folder", QByteArray(b"home:/h/a"))
+    ev = MagicMock()
+    ev.mimeData.return_value = mime
+    dock_bar.dragEnterEvent(ev)
+    assert start.call_args.args[2] == "home:/h/a"
+
+
+def test_reorder_drop_on_trash_unpins_once_and_clears_flags(dock_bar, monkeypatch):
+    """Req 1.2-1.4: DockBar.dropEvent unpins exactly the dragged app."""
+    from unittest.mock import MagicMock
+    from PyQt6.QtCore import QByteArray, QMimeData, QPointF, Qt
+    from PyQt6.QtGui import QDropEvent
+
+    _setup_bar_with_icons(dock_bar, app_count=3)
+    dock_bar.trash_icon = MagicMock()
+    unpin = MagicMock()
+    reorder = MagicMock()
+    monkeypatch.setattr(dock_bar, "unpin_app", unpin)
+    monkeypatch.setattr(dock_bar, "reorder_pinned_app", reorder)
+    monkeypatch.setattr(dock_bar, "_icon_at", lambda x, y=None: dock_bar.trash_icon)
+    dock_bar._drag_left_dock_path = "/apps/app1.desktop"
+    dock_bar._active_reorder_path = "/apps/app1.desktop"
+    mime = QMimeData()
+    mime.setData("application/x-linxdock-reorder", QByteArray(b"/apps/app1.desktop"))
+    ev = QDropEvent(
+        QPointF(5, 5),
+        Qt.DropAction.MoveAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    dock_bar.dropEvent(ev)
+    unpin.assert_called_once_with("/apps/app1.desktop")
+    reorder.assert_not_called()
+    assert dock_bar._drag_left_dock_path is None
+    assert dock_bar._active_reorder_path is None
