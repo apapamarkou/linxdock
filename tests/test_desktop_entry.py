@@ -296,6 +296,7 @@ def _make_gio_mocks():
     """Return (mock_gio, mock_glib, mock_desktop_info) with sensible defaults."""
     mock_desktop_info = MagicMock()
     mock_desktop_info.launch.return_value = True
+    mock_desktop_info.launch_uris_as_manager.return_value = True
 
     mock_gio = MagicMock()
     mock_gio.DesktopAppInfo.new_from_filename.return_value = mock_desktop_info
@@ -359,7 +360,7 @@ class TestTerminalTrueLaunchesViaGIO:
             result = launch_desktop_file(desktop_path)
 
         assert result is True
-        _mock_desktop_info.launch.assert_called_once()
+        _mock_desktop_info.launch_uris_as_manager.assert_called_once()
 
     def test_gio_launch_called_for_terminal_false(self, tmp_path):
         """launch_desktop_file uses the same GIO code path regardless of Terminal=."""
@@ -381,7 +382,7 @@ class TestTerminalTrueLaunchesViaGIO:
 
         assert result is True
         mock_gio.DesktopAppInfo.new_from_filename.assert_called_once_with(desktop_path)
-        mock_desktop_info.launch.assert_called_once()
+        mock_desktop_info.launch_uris_as_manager.assert_called_once()
 
     def test_no_subprocess_popen_for_terminal_true(self, tmp_path):
         """launch_desktop_file must NOT call subprocess.Popen when GIO succeeds."""
@@ -413,3 +414,99 @@ class TestTerminalTrueLaunchesViaGIO:
             result = launch_desktop_file(desktop_path)
 
         assert result is False
+
+
+# ---------------------------------------------------------------------------
+# Launch arguments: setsid child setup and systemd-run wrapping (task 5.2)
+# ---------------------------------------------------------------------------
+
+
+def _run_gio_launch(tmp_path, env, which, terminal=False, path=""):
+    """Run launch_desktop_file with mocked GIO; return (mock_gio, desktop_info)."""
+    desktop_path = _write_terminal_desktop(tmp_path, terminal=terminal)
+    mock_gio, mock_glib, info = _make_gio_mocks()
+    info.get_boolean.return_value = terminal
+    info.get_string.return_value = path
+    info.get_commandline.return_value = "echo hello"
+    info.get_name.return_value = "TestApp"
+    wrapped = MagicMock()
+    wrapped.launch.return_value = True
+    mock_gio.AppInfo.create_from_commandline.return_value = wrapped
+    mock_gio.wrapped = wrapped
+
+    gi_mock = MagicMock()
+    gi_mock.repository.Gio = mock_gio
+    gi_mock.repository.GLib = mock_glib
+    clean = {"INVOCATION_ID": None, "SYSTEMD_EXEC_PID": None}
+    with (
+        patch.dict("sys.modules", {"gi": gi_mock, "gi.repository": gi_mock.repository}),
+        patch.dict("os.environ", {k: v for k, v in env.items()}),
+        patch("linxdock.desktop_entry.shutil.which", return_value=which),
+    ):
+        import os
+
+        for k in clean:
+            if k not in env:
+                os.environ.pop(k, None)
+        assert launch_desktop_file(desktop_path) is True
+    return mock_gio, info
+
+
+class TestLaunchArguments:
+    def test_child_setup_setsid_passed_to_gio(self, tmp_path):
+        from linxdock.desktop_entry import _child_setup_setsid
+
+        mock_gio, info = _run_gio_launch(tmp_path, {}, None)
+        args = info.launch_uris_as_manager.call_args.args
+        assert args[3] is _child_setup_setsid
+
+    def test_child_setup_calls_setsid_and_swallows_oserror(self):
+        from linxdock.desktop_entry import _child_setup_setsid
+
+        with patch("linxdock.desktop_entry.os.setsid") as m:
+            _child_setup_setsid()
+            m.assert_called_once_with()
+        with patch("linxdock.desktop_entry.os.setsid", side_effect=OSError):
+            _child_setup_setsid()
+
+    def test_manual_launch_uses_start_new_session(self, tmp_path):
+        from linxdock.desktop_entry import launch_desktop_file_manual
+
+        desktop_path = _write_terminal_desktop(tmp_path, terminal=False)
+        with patch("linxdock.desktop_entry.subprocess.Popen") as popen:
+            assert launch_desktop_file_manual(desktop_path) is True
+        assert popen.call_args.kwargs["start_new_session"] is True
+
+
+class TestSystemdScopeWrapping:
+    @pytest.mark.parametrize("var", ["INVOCATION_ID", "SYSTEMD_EXEC_PID"])
+    def test_wrapped_when_systemd_env_and_systemd_run_present(self, tmp_path, var):
+        mock_gio, info = _run_gio_launch(tmp_path, {var: "1"}, "/usr/bin/systemd-run")
+        cmd = mock_gio.AppInfo.create_from_commandline.call_args.args[0]
+        assert cmd.startswith("systemd-run --user --scope")
+        mock_gio.wrapped.launch.assert_called_once()
+        info.launch_uris_as_manager.assert_not_called()
+
+    def test_not_wrapped_without_systemd_env(self, tmp_path):
+        mock_gio, info = _run_gio_launch(tmp_path, {}, "/usr/bin/systemd-run")
+        mock_gio.AppInfo.create_from_commandline.assert_not_called()
+        info.launch_uris_as_manager.assert_called_once()
+
+    def test_not_wrapped_without_systemd_run(self, tmp_path):
+        mock_gio, info = _run_gio_launch(tmp_path, {"INVOCATION_ID": "1"}, None)
+        mock_gio.AppInfo.create_from_commandline.assert_not_called()
+        info.launch_uris_as_manager.assert_called_once()
+
+    def test_not_wrapped_for_terminal_true(self, tmp_path):
+        mock_gio, info = _run_gio_launch(
+            tmp_path, {"INVOCATION_ID": "1"}, "/usr/bin/systemd-run", terminal=True
+        )
+        mock_gio.AppInfo.create_from_commandline.assert_not_called()
+        info.launch_uris_as_manager.assert_called_once()
+
+    def test_not_wrapped_when_path_set(self, tmp_path):
+        mock_gio, info = _run_gio_launch(
+            tmp_path, {"INVOCATION_ID": "1"}, "/usr/bin/systemd-run", path="/tmp"
+        )
+        mock_gio.AppInfo.create_from_commandline.assert_not_called()
+        info.launch_uris_as_manager.assert_called_once()

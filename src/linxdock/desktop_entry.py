@@ -3,6 +3,7 @@
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -108,6 +109,21 @@ def find_desktop_files(search_dirs: list[str] | None = None) -> list[str]:
     return desktop_files
 
 
+def _should_wrap_in_systemd_scope() -> bool:
+    """True when running under systemd and systemd-run is available."""
+    if not (os.environ.get("INVOCATION_ID") or os.environ.get("SYSTEMD_EXEC_PID")):
+        return False
+    return shutil.which("systemd-run") is not None
+
+
+def _child_setup_setsid() -> None:
+    """Run in the forked child: detach into a new session."""
+    try:
+        os.setsid()
+    except OSError:
+        pass
+
+
 def launch_desktop_file(desktop_path: str, files: list[str] | None = None) -> bool:
     """Launch a .desktop file using GIO, which handles all field codes correctly.
 
@@ -141,7 +157,39 @@ def launch_desktop_file(desktop_path: str, files: list[str] | None = None) -> bo
                     gfiles.append(Gio.File.new_for_path(file_path))
 
         context = Gio.AppLaunchContext.new()
-        success = desktop_file.launch(gfiles, context)
+        app = desktop_file
+        wrapped_app = False
+        if (
+            _should_wrap_in_systemd_scope()
+            and not desktop_file.get_boolean("Terminal")
+            and not desktop_file.get_string("Path")
+        ):
+            cmdline = desktop_file.get_commandline()
+            if cmdline:
+                wrapped = Gio.AppInfo.create_from_commandline(
+                    "systemd-run --user --scope --collect -- " + cmdline,
+                    desktop_file.get_name(),
+                    (
+                        Gio.AppInfoCreateFlags.SUPPORTS_URIS
+                        if gfiles
+                        else Gio.AppInfoCreateFlags.NONE
+                    ),
+                )
+                if wrapped is not None:
+                    app = wrapped
+                    wrapped_app = True
+
+        uris = [f.get_uri() for f in gfiles]
+        if not wrapped_app:
+            success = app.launch_uris_as_manager(
+                uris,
+                context,
+                GLib.SpawnFlags.SEARCH_PATH,
+                _child_setup_setsid,
+                None,
+            )
+        else:
+            success = app.launch(gfiles, context)
 
         if success:
             logger.info(f"Launched {desktop_path}")
