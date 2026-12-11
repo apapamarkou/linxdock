@@ -499,18 +499,17 @@ class DockWindow(QWidget):
         return QPoint(origin_x + local_point.x(), origin_y + local_point.y())
 
     def panel_top_in_screen(self) -> int:
-        """Y coordinate (screen coords) of the panel top, including current zoom growth.
-        Popups anchored 'above' should use this as their floor so they don't
-        overlap zoomed icons that grow upward into the overflow zone.
+        """Y coordinate (screen coords) of the un-zoomed panel top.
+
+        Zoom is reset as soon as a menu / folder view opens, so popups anchor
+        to the resting panel edge to stay attached to the dock.
         """
         screen = self.screen() or QApplication.primaryScreen()
         if not screen:
             return 0
         screen_h = screen.geometry().height()
         panel_h, _, _ = self._dock_sizes()
-        scales = getattr(self.dock_bar, "_scales", None) or [1.0]
-        extra = int(self.config.icon_size * (max(scales) - 1.0))
-        return screen_h - panel_h - extra
+        return screen_h - panel_h
 
     def closeEvent(self, event):
         """Clean up resources when window closes.
