@@ -312,6 +312,8 @@ class KWinBackend(QObject):
         # Generation of the one-shot already cleaned up (callback received
         # or safety-net fired), used to make _finish_oneshot idempotent.
         self._oneshot_done_gen = 0
+        # gen -> callback run when a raise_window_for_folder script finds nothing
+        self._raise_not_found: dict = {}
         self._registered = False
         self._active_window: str | None = None
         # True once WE own _SERVICE on the bus. KWin's callDBus delivers to
@@ -429,18 +431,18 @@ class KWinBackend(QObject):
         """Close window_id (KWin internalId string)."""
         return self._run_window_script(_CLOSE_TMPL, window_id)
 
-    def raise_window_for_folder(self, folder_name: str, desktop_id: str = "") -> bool:
+    def raise_window_for_folder(
+        self, folder_name: str, desktop_id: str = "", on_not_found=None
+    ) -> bool:
         """Find a file manager window (by desktop id / class) showing folder_name.
 
         Only windows whose desktopFileName equals desktop_id (ignoring
         ``.desktop``) or whose resourceClass matches, and whose caption
         contains folder_name, are raised.
 
-        Returns True if a matching window was found and activated.
-        Uses a one-shot KWin script; the result is best-effort (fire and
-        return True means the script was dispatched, not that KWin confirmed
-        a match — callers should fall back to launching after a short delay
-        if the window does not appear).
+        Returns True once the one-shot KWin script is dispatched. The match
+        result arrives asynchronously: ``on_not_found`` is called if the script
+        reports no matching window, or if it never reports back.
         """
         try:
             self._oneshot_gen += 1
@@ -459,6 +461,8 @@ class KWinBackend(QObject):
             script_id = self._load_script(tmp, self.plugin_name(_ACTIVATE_PLUGIN))
             if script_id < 0:
                 return False
+            if on_not_found is not None:
+                self._raise_not_found[gen] = on_not_found
             self._run_script(script_id)
             QTimer.singleShot(3000, lambda: self._finish_oneshot(gen, tmp, token))
             logger.debug(
@@ -524,11 +528,20 @@ class KWinBackend(QObject):
 
     def _on_oneshot_done(self, token: str):
         """OneShotDone callback: the script ran; clean it up immediately."""
+        status = ""
+        for prefix in ("found:", "notfound:"):
+            if token.startswith(prefix):
+                status, token = prefix[:-1], token[len(prefix) :]
+                break
         instance, _, gen_str = token.rpartition(":")
         if instance != self.instance_id or not gen_str.isdigit():
             logger.debug(f"OneShotDone: ignoring foreign/invalid token {token!r}")
             return
-        self._finish_oneshot(int(gen_str), self._oneshot_tmp, token)
+        gen = int(gen_str)
+        callback = self._raise_not_found.pop(gen, None)
+        if status == "notfound" and callback is not None:
+            callback()
+        self._finish_oneshot(gen, self._oneshot_tmp, token)
 
     # ------------------------------------------------------------------ #
     #  D-Bus registration
@@ -600,6 +613,11 @@ class KWinBackend(QObject):
 
     def _finish_oneshot(self, gen: int, tmp: str | None, token: str):
         """Unload the one-shot once it has run (callback or safety net)."""
+        # No found/notfound report arrived (or the script was superseded):
+        # assume nothing was raised.
+        callback = self._raise_not_found.pop(gen, None)
+        if callback is not None:
+            callback()
         if gen != self._oneshot_gen:
             return  # a newer one-shot owns the plugin name now
         if gen <= self._oneshot_done_gen:

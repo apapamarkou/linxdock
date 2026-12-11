@@ -32,7 +32,23 @@ class DockBarZoom:
         if not self._anim_timer.isActive():
             self._anim_timer.start()
 
+    def _hide_stale_previews(self) -> None:
+        """Hide name tooltips of icons the cursor is no longer over."""
+        from PyQt6.QtCore import QPoint, QRect
+        from PyQt6.QtGui import QCursor
+
+        cur = QCursor.pos()
+        for icon in self._icon_slots():
+            if not getattr(icon, "_preview_visible", False):
+                continue
+            rect = QRect(icon.mapToGlobal(QPoint(0, 0)), icon.size())
+            if not rect.contains(cur):
+                icon.preview_timer.stop()
+                icon._in_preview_grace = False
+                icon.hide_preview()
+
     def _reset_zoom(self) -> None:
+        self._hide_stale_previews()
         self._set_target_scales([1.0] * len(self._icon_slots()))
 
     # ------------------------------------------------------------------ #
@@ -120,6 +136,7 @@ class DockBarZoom:
     def _apply_zoom(self, cursor_x_global: int) -> None:
         """Compute target scales from global cursor x."""
         self._last_cursor_x = cursor_x_global
+        self._hide_stale_previews()
         if not self.config.zoom_enabled:
             return
         slots = self._icon_slots()

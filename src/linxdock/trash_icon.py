@@ -32,7 +32,10 @@ class TrashIcon(QWidget):
     def setup_ui(self):
         """Load pixmap; transparent hit-test widget."""
         self.setAcceptDrops(True)
-        self.setToolTip("Trash")
+        # Native tooltips become fullscreen surfaces under layer-shell.
+        from .inline_tooltip import install_tooltip
+
+        install_tooltip(self, "Trash", host_is_parent=True)
         self._pixmap = QIcon.fromTheme("user-trash").pixmap(
             QSize(self.config.icon_size, self.config.icon_size)
         )
@@ -85,9 +88,9 @@ class TrashIcon(QWidget):
 
     def open_trash(self):
         """Open the trash in the default file manager."""
-        from .file_manager import open_uri
+        from .file_manager import open_trash
 
-        if not open_uri("trash:///"):
+        if not open_trash():
             logger.warning("Could not open the trash")
 
     def empty_trash(self):
@@ -288,7 +291,9 @@ class TrashIcon(QWidget):
         super().closeEvent(event)
 
     def contextMenuEvent(self, event):
-        self._show_context_menu(event.globalPos())
+        # DockBar.mouseReleaseEvent opens the menu; showing it here as well
+        # made it appear twice.
+        event.accept()
 
     def _show_context_menu(self, global_pos):
         from .context_menu import create_trash_context_menu

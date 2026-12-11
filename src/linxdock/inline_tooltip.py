@@ -6,10 +6,21 @@ from PyQt6.QtWidgets import QLabel, QWidget
 from . import layer_shell
 
 TOOLTIP_DELAY_MS = 500
+# Space reserved above the zoomed icons so tooltips fit without overlapping.
+TOOLTIP_HEADROOM = 44
 
 
 def layer_shell_active() -> bool:
     return layer_shell.layer_shell_active()
+
+
+def _dock_scale(host: QWidget, target: QWidget) -> float:
+    """Current zoom scale of ``target`` when ``host`` is a zooming dock bar."""
+    try:
+        idx = host._icon_slots().index(target)
+        return max(1.0, float(host._scales[idx]))
+    except (AttributeError, ValueError, IndexError, TypeError):
+        return 1.0
 
 
 class InlineTooltip(QLabel):
@@ -31,9 +42,10 @@ class InlineTooltip(QLabel):
             return
         self.setText(text)
         self.adjustSize()
-        center = target.mapTo(parent, QPoint(target.width() // 2, target.height()))
-        x = center.x() - self.width() // 2
-        y = center.y() + 2
+        bottom = target.mapTo(parent, QPoint(target.width() // 2, target.height()))
+        x = bottom.x() - self.width() // 2
+        painted_h = int(target.height() * _dock_scale(parent, target))
+        y = bottom.y() - painted_h - self.height() - 14
         x = max(0, min(x, parent.width() - self.width()))
         y = max(0, min(y, parent.height() - self.height()))
         self.move(x, y)

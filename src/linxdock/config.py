@@ -41,8 +41,6 @@ class DockConfig:
     zoom_range: int = 3
 
     # Labels
-    show_labels: bool = False
-    label_font_size: int = 11
 
     # Behavior
     click_to_minimize: bool = True
@@ -243,12 +241,9 @@ def validate_config(config: DockConfig) -> DockConfig:
         config.transparency, 0.0, 1.0, 0.85, "transparency", errors
     )
     config.zoom_factor = _clamp(
-        config.zoom_factor, 1.25, 1.75, 1.5, "zoom_factor", errors
+        config.zoom_factor, 1.25, 2.0, 1.5, "zoom_factor", errors
     )
     config.zoom_range = int(_clamp(config.zoom_range, 1, 5, 3, "zoom_range", errors))
-    config.label_font_size = int(
-        _clamp(config.label_font_size, 8, 24, 11, "label_font_size", errors)
-    )
 
     ap = config.appearance
     ap.border_radius = int(_clamp(ap.border_radius, 5, 50, 16, "border_radius", errors))

@@ -154,7 +154,13 @@ class DockBar(
 
     @property
     def zoom_overflow(self) -> int:
-        return int(self.config.icon_size * (self.config.zoom_factor - 1.0)) + 8
+        from .inline_tooltip import TOOLTIP_HEADROOM
+
+        return (
+            int(self.config.icon_size * (self.config.zoom_factor - 1.0))
+            + 8
+            + TOOLTIP_HEADROOM
+        )
 
     @property
     def _pad(self) -> int:
@@ -283,7 +289,7 @@ class DockBar(
                 self.pinned_icons.append(icon)
 
         for folder_path in self.config.pinned_home_folders:
-            vtype = self.config.home_folder_views.get(folder_path, "grid")
+            vtype = self.config.home_folder_views.get(folder_path, "fan_stack")
             hfi = HomeDirFolderIcon(folder_path, self.config, view_type=vtype)
             hfi.setParent(self)
             hfi.hide()

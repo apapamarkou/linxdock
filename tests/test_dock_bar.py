@@ -122,8 +122,10 @@ def test_panel_height_calculation(dock_bar):
 
 def test_zoom_overflow_calculation(dock_bar):
     """Test zoom overflow calculation."""
-    # zoom_overflow = icon_size * (zoom_factor - 1.0) + 8
-    expected = int(48 * (1.5 - 1.0)) + 8  # 24 + 8 = 32
+    # zoom_overflow = icon_size * (zoom_factor - 1.0) + 8 + tooltip headroom
+    from linxdock.inline_tooltip import TOOLTIP_HEADROOM
+
+    expected = int(48 * (1.5 - 1.0)) + 8 + TOOLTIP_HEADROOM
     assert dock_bar.zoom_overflow == expected
 
 

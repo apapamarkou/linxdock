@@ -1201,3 +1201,34 @@ def test_minimize_and_close_use_same_dbus_mechanism(tmp_path, monkeypatch):
     all_calls = [c for i in capture["ifaces"] for c in i.calls]
     assert len([c for c in all_calls if c[0] == "loadScript"]) == 2
     assert len([c for c in all_calls if c[0] == "start"]) == 2
+
+
+def _raise_with_callback(tmp_path, monkeypatch, instance_id):
+    b, _bus = _make_backend(tmp_path, monkeypatch, instance_id=instance_id)
+    b._remove_file = Mock()
+    b._unload_script = Mock()
+    b._load_script = Mock(return_value=12)
+    b._run_script = Mock()
+    b._write_tmp = Mock(return_value=str(tmp_path / "o_winctl.js"))
+    cb = Mock()
+    assert b.raise_window_for_folder("Docs", "org.kde.dolphin", on_not_found=cb)
+    return b, cb, f"{instance_id}:{b._oneshot_gen}"
+
+
+def test_raise_window_for_folder_notfound_calls_fallback(tmp_path, monkeypatch):
+    b, cb, token = _raise_with_callback(tmp_path, monkeypatch, "rf0010")
+    b._on_oneshot_done("notfound:" + token)
+    cb.assert_called_once()
+
+
+def test_raise_window_for_folder_found_skips_fallback(tmp_path, monkeypatch):
+    b, cb, token = _raise_with_callback(tmp_path, monkeypatch, "rf0011")
+    b._on_oneshot_done("found:" + token)
+    b._finish_oneshot(b._oneshot_gen, None, token)  # safety-net timer later
+    cb.assert_not_called()
+
+
+def test_raise_window_for_folder_no_report_calls_fallback(tmp_path, monkeypatch):
+    b, cb, token = _raise_with_callback(tmp_path, monkeypatch, "rf0012")
+    b._finish_oneshot(b._oneshot_gen, None, token)
+    cb.assert_called_once()

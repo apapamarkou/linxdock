@@ -228,7 +228,7 @@ def _x11_class_matches(raw, desktop_id: str) -> bool:
     return wanted in classes or wanted.rsplit(".", 1)[-1] in classes
 
 
-def raise_window_for_folder(path) -> bool:
+def raise_window_for_folder(path, on_not_found=None) -> bool:
     """Restore and raise an existing file manager window showing *path*.
 
     Matches by the folder name appearing in the window title / KWin caption.
@@ -248,7 +248,15 @@ def raise_window_for_folder(path) -> bool:
 
     if window_backend is not None:
         try:
-            return bool(window_backend.raise_window_for_folder(folder_name, desktop_id))
+            if on_not_found is None:
+                return bool(
+                    window_backend.raise_window_for_folder(folder_name, desktop_id)
+                )
+            return bool(
+                window_backend.raise_window_for_folder(
+                    folder_name, desktop_id, on_not_found=on_not_found
+                )
+            )
         except (AttributeError, RuntimeError) as e:
             logger.error(f"window_backend.raise_window_for_folder failed: {e}")
             return False

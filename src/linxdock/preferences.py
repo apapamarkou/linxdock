@@ -25,7 +25,7 @@ from .config import AppearanceConfig, DockConfig, save_config
 logger = logging.getLogger(__name__)
 
 # Icon spacing presets as a fraction of icon size
-_SPACING_FRACTIONS = {"Tight": 0.05, "Normal": 0.10, "Spacey": 0.15}
+_SPACING_FRACTIONS = {"Tight": 0.0, "Normal": 0.10, "Spacey": 0.20}
 _SPACING_LABELS = ["Tight", "Normal", "Spacey"]
 
 
@@ -83,8 +83,6 @@ class PreferencesDialog(QDialog):
         self.auto_hide_delay_spinbox.valueChanged.connect(self._schedule_save)
         self.zoom_enabled_checkbox.toggled.connect(self._schedule_save)
         self.zoom_factor_slider.valueChanged.connect(self._schedule_save)
-        self.show_labels_checkbox.toggled.connect(self._schedule_save)
-        self.label_font_size_spinbox.valueChanged.connect(self._schedule_save)
 
         # Advanced tab
         self.multi_monitor_combo.currentIndexChanged.connect(self._schedule_save)
@@ -203,7 +201,7 @@ class PreferencesDialog(QDialog):
         # Zoom Factor — slider 1.25–1.75 (stored ×100 as int)
         zoom_factor_layout = QHBoxLayout()
         self.zoom_factor_slider = QSlider(Qt.Orientation.Horizontal)
-        self.zoom_factor_slider.setRange(125, 175)
+        self.zoom_factor_slider.setRange(125, 200)
         self.zoom_factor_slider.setValue(int(self.config.zoom_factor * 100))
         self.zoom_factor_label = QLabel(f"{self.config.zoom_factor:.2f}×")
         self.zoom_factor_slider.valueChanged.connect(
@@ -219,20 +217,6 @@ class PreferencesDialog(QDialog):
         layout.addRow("Zoom Factor:", zoom_factor_layout)
 
         # Show Labels
-        self.show_labels_checkbox = QCheckBox()
-        self.show_labels_checkbox.setChecked(self.config.show_labels)
-        layout.addRow("Show Labels:", self.show_labels_checkbox)
-
-        # Label Font Size
-        self.label_font_size_spinbox = QSpinBox()
-        self.label_font_size_spinbox.setRange(8, 24)
-        self.label_font_size_spinbox.setValue(self.config.label_font_size)
-        self.label_font_size_spinbox.setEnabled(self.config.show_labels)
-        self.show_labels_checkbox.toggled.connect(
-            self.label_font_size_spinbox.setEnabled
-        )
-        layout.addRow("Label Font Size:", self.label_font_size_spinbox)
-
         return tab
 
     def create_advanced_tab(self) -> QWidget:
@@ -304,8 +288,6 @@ class PreferencesDialog(QDialog):
             zoom_enabled=self.zoom_enabled_checkbox.isChecked(),
             zoom_factor=self.zoom_factor_slider.value() / 100.0,
             zoom_range=3,
-            show_labels=self.show_labels_checkbox.isChecked(),
-            label_font_size=self.label_font_size_spinbox.value(),
             click_to_minimize=self.config.click_to_minimize,
             right_click_raises=self.config.right_click_raises,
             bounce_on_launch=self.config.bounce_on_launch,

@@ -340,3 +340,23 @@ def test_open_path_skips_open_uri_when_raised(tmp_path):
     ):
         _open_path(str(tmp_path))
     open_uri.assert_not_called()
+
+
+def test_open_path_launches_when_no_window_found(tmp_path, monkeypatch):
+    """folder_popup._open_path opens the folder once the backend reports no match."""
+    from linxdock import file_manager, folder_popup
+    from linxdock import window_control as wc_mod
+
+    calls = {}
+
+    def fake_raise(path, on_not_found=None):
+        calls["cb"] = on_not_found
+        return True
+
+    monkeypatch.setattr(wc_mod, "raise_window_for_folder", fake_raise)
+    open_uri = MagicMock(return_value=True)
+    monkeypatch.setattr(file_manager, "open_uri", open_uri)
+    folder_popup._open_path(str(tmp_path))
+    open_uri.assert_not_called()
+    calls["cb"]()
+    open_uri.assert_called_once_with(tmp_path.resolve().as_uri())

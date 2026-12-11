@@ -250,8 +250,6 @@ def test_readme_example_config(tmp_path):
         "zoom_factor": 1.5,
         "zoom_range": 3,
         "click_to_minimize": True,
-        "show_labels": False,
-        "label_font_size": 11,
         "appearance": {
             "background_color": "#1e1e2e",
             "border_radius": 16,
@@ -276,8 +274,6 @@ def test_readme_example_config(tmp_path):
     assert config.zoom_factor == 1.5
     assert config.zoom_range == 3
     assert config.click_to_minimize is True
-    assert config.show_labels is False
-    assert config.label_font_size == 11
 
     # Appearance section
     assert config.appearance.background_color == "#1e1e2e"

@@ -248,24 +248,20 @@ class AppIcon(QWidget):
         active = window_control.get_active_window_id()
         logger.info(f"activate_or_minimize: active window is {active}")
 
-        if (
-            self.config.click_to_minimize
-            and active is not None
-            and str(active) in [str(w) for w in wids]
-        ):
-            logger.info(f"activate_or_minimize: minimizing active window {active}")
-            window_control.minimize_window(active)
-            return
-
-        target = wids[0]
-        if len(wids) > 1 and active is not None:
-            ids = [str(w) for w in wids]
-            try:
-                idx = ids.index(str(active))
-                target = wids[(idx + 1) % len(wids)]
-                logger.info(f"activate_or_minimize: cycling to next window {target}")
-            except ValueError:
-                pass
+        ids = [str(w) for w in wids]
+        if len(wids) == 1:
+            if self.config.click_to_minimize and active is not None and ids[0] == str(active):
+                window_control.minimize_window(active)
+                return
+            target = wids[0]
+        else:
+            cur = -1
+            if active is not None and str(active) in ids:
+                cur = ids.index(str(active))
+            elif getattr(self, "_last_cycle_id", None) in ids:
+                cur = ids.index(self._last_cycle_id)
+            target = wids[(cur + 1) % len(wids)]
+            self._last_cycle_id = str(target)
 
         logger.info(f"activate_or_minimize: calling activate_window({target})")
         window_control.activate_window(target)

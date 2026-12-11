@@ -82,32 +82,17 @@ def paint_dock_bar(
 
         painter.drawPixmap(QRect(draw_x, draw_y, scaled, scaled), icon._pixmap)
 
-        # Label
-        if config.show_labels and hasattr(icon, "app_entry"):
-            painter.setPen(QColor(255, 255, 255, 220))
-            f = painter.font()
-            f.setPixelSize(config.label_font_size)
-            painter.setFont(f)
-            name = icon.app_entry.name
-            if len(name) > 12:
-                name = name[:11] + "…"
-            painter.drawText(
-                QRect(
-                    cx - base,
-                    draw_y - config.label_font_size - 4,
-                    base * 2,
-                    config.label_font_size + 4,
-                ),
-                Qt.AlignmentFlag.AlignCenter,
-                name,
-            )
-
         # Running dot
         if hasattr(icon, "app_entry") and icon.app_entry.is_running:
-            dot = 4
+            dot = 3
+            n_dots = 2 if len(icon.app_entry.window_ids) > 1 else 1
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(QColor(255, 255, 255, 220)))
-            painter.drawEllipse(cx - dot // 2, icon_baseline - dot - 1, dot, dot)
+            painter.setBrush(QBrush(QColor(255, 255, 255, 90)))
+            dot_y = min(icon_baseline + 2, py + panel_h - dot)
+            gap = 3
+            x0 = cx - (n_dots * dot + (n_dots - 1) * gap) // 2
+            for k in range(n_dots):
+                painter.drawEllipse(x0 + k * (dot + gap), dot_y, dot, dot)
 
         # Progress bar
         progress = getattr(icon, "progress", -1.0)
@@ -240,7 +225,9 @@ def paint_dock_bar(
         lbl_w = text_w + pad_x * 2
         lbl_h = text_h + pad_y * 2
         lbl_x = cx - lbl_w // 2
-        lbl_y = py - lbl_h - 8
+        sc = scales[i] if i < len(scales) else 1.0
+        icon_top = icon_baseline - int(base * sc) - int(getattr(icon, "bounceOffset", 0))
+        lbl_y = max(0, icon_top - lbl_h - 14)
 
         lbl_x = max(4, min(lbl_x, widget_width - lbl_w - 4))
 

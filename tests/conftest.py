@@ -36,3 +36,11 @@ def flush_qt_events(qapp_session):
     while QApplication is still alive."""
     yield
     qapp_session.processEvents()
+
+
+@pytest.fixture(autouse=True)
+def _no_host_dolphin(monkeypatch):
+    """Keep the host's default file manager out of file_manager tests."""
+    from linxdock import file_manager
+
+    monkeypatch.setattr(file_manager, "_default_fm_id", lambda: "")

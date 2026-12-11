@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 _GHOST_KINDS = ("pinned", "folder")
 
 
+_EXTERNAL_DIR_GHOST = "home:\0external"
+
+
 @dataclass(frozen=True)
 class DropTarget:
     """Classification of a drag cursor position."""
@@ -109,9 +112,12 @@ class DockBarDragDrop:
             if url_kind == "uri_dir":
                 target = self.classify_drop(pos.x(), pos.y(), "uri_dir")
                 self._drag_ghost_pixmap = self._dir_ghost_pixmap()
+                self._drag_ghost_path = _EXTERNAL_DIR_GHOST
                 if target.kind == "folder" and self._drag_ghost_pixmap is not None:
                     self.insertion_index = target.index
-                    self._start_ghost(self._drag_ghost_pixmap, target.index)
+                    self._start_ghost(
+                        self._drag_ghost_pixmap, target.index, _EXTERNAL_DIR_GHOST
+                    )
                     self._last_target = target
             elif url_kind == "uri_desktop":
                 target = self.classify_drop(pos.x(), pos.y(), "uri_desktop")
@@ -295,7 +301,7 @@ class DockBarDragDrop:
                     return DropTarget("none")
                 return DropTarget("pinned", self._get_drop_index(x))
             if mime_kind == "uri_dir":
-                idx = self._get_folder_drop_index(x, "")
+                idx = self._get_uri_dir_drop_index(x)
                 return DropTarget("folder", idx) if idx >= 0 else DropTarget("none")
             if over is not None and hasattr(over, "app_entry"):
                 return DropTarget("app_icon")
@@ -555,6 +561,35 @@ class DockBarDragDrop:
             return -1
 
         return idx
+
+    def _get_uri_dir_drop_index(self, x: int) -> int:
+        """Folder index for a directory dragged in from outside the dock.
+
+        Inside the folder zone this matches ``_get_folder_drop_index``. Elsewhere
+        over the panel it snaps to the nearest end of the folder zone (index 0
+        when there are no folders yet). Outside the panel it returns -1.
+        """
+        from .folder_icon import HomeDirFolderIcon
+
+        idx = self._get_folder_drop_index(x, "")
+        if idx >= 0:
+            return idx
+        panel_w = self._compute_layout(self._scales)[0]
+        pl = self._panel_left(panel_w)
+        if x < pl or x > pl + panel_w:
+            return -1
+        slots = self._icon_slots()
+        folder_count = sum(1 for ic in slots if isinstance(ic, HomeDirFolderIcon))
+        first = next(
+            (i for i, ic in enumerate(slots) if isinstance(ic, HomeDirFolderIcon)),
+            None,
+        )
+        if first is None:
+            return 0
+        centers = self._compute_layout(self._scales)[1]
+        if first < len(centers) and x < pl + centers[first]:
+            return 0
+        return folder_count
 
     def _folder_pixmap_for_payload(self, payload: str):
         """Return the QPixmap for the home-folder being dragged, or None."""

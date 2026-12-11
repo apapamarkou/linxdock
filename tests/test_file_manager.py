@@ -92,3 +92,40 @@ def test_left_click_calls_open_uri(monkeypatch):
     event.button.return_value = Qt.MouseButton.LeftButton
     DockBarMouseEvents.mouseReleaseEvent(bar, event)
     open_uri.assert_called_once_with(URI)
+
+
+def test_dolphin_default_opens_new_window(monkeypatch):
+    monkeypatch.setattr(
+        file_manager, "_default_fm_id", lambda: "org.kde.dolphin.desktop"
+    )
+    monkeypatch.setattr(file_manager.shutil, "which", lambda name: "/usr/bin/dolphin")
+    gio = Mock(return_value=True)
+    monkeypatch.setattr(file_manager, "_open_with_gio_handler", gio)
+    popen = Mock()
+    monkeypatch.setattr(file_manager.subprocess, "Popen", popen)
+    monkeypatch.setenv(ENV, "layer-shell")
+    assert file_manager.open_uri(URI) is True
+    assert popen.call_args[0][0] == ["dolphin", "--new-window", URI]
+    assert ENV not in popen.call_args[1]["env"]
+    gio.assert_not_called()
+
+
+def test_trash_context_menu_event_does_not_show_menu(monkeypatch):
+    icon = TrashIcon.__new__(TrashIcon)
+    shown = Mock()
+    icon._show_context_menu = shown
+    event = Mock()
+    TrashIcon.contextMenuEvent(icon, event)
+    event.accept.assert_called_once()
+    shown.assert_not_called()
+
+
+def test_open_trash_uses_dolphin_trash_uri(monkeypatch):
+    monkeypatch.setattr(
+        file_manager, "_default_fm_id", lambda: "org.kde.dolphin.desktop"
+    )
+    monkeypatch.setattr(file_manager.shutil, "which", lambda name: "/usr/bin/dolphin")
+    popen = Mock()
+    monkeypatch.setattr(file_manager.subprocess, "Popen", popen)
+    assert file_manager.open_trash() is True
+    assert popen.call_args[0][0] == ["dolphin", "--new-window", "trash:/"]

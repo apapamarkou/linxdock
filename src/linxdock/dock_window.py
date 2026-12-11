@@ -4,7 +4,15 @@ import logging
 import os
 import subprocess
 
-from PyQt6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPoint,
+    QPropertyAnimation,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+)
 from PyQt6.QtGui import QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -36,7 +44,7 @@ class DockWindow(QWidget):
             ok = apply_layer_shell(
                 self.windowHandle(),
                 self.config.position,
-                exclusive_zone=panel_h,
+                exclusive_zone=0 if self.config.auto_hide else panel_h,
                 size=(0, win_h),
             )
             self.layer_shell_active = ok
@@ -174,7 +182,13 @@ class DockWindow(QWidget):
     def _dock_sizes(self) -> tuple:
         """Return (panel_h, zoom_overflow, win_h)."""
         panel_h = self.config.icon_size + self.config.appearance.padding * 2
-        zoom_overflow = int(self.config.icon_size * (self.config.zoom_factor - 1.0)) + 8
+        from .inline_tooltip import TOOLTIP_HEADROOM
+
+        zoom_overflow = (
+            int(self.config.icon_size * (self.config.zoom_factor - 1.0))
+            + 8
+            + TOOLTIP_HEADROOM
+        )
         return panel_h, zoom_overflow, panel_h + zoom_overflow
 
     def showEvent(self, event):
@@ -191,10 +205,20 @@ class DockWindow(QWidget):
         panel_h, zoom_overflow, win_h = self._dock_sizes()
 
         if self.layer_shell_active:
-            # Layer-shell: compositor handles x/y; we only set size
+            # Layer-shell: compositor handles x/y; we only set size.
+            # Desired size and exclusive zone are fixed at init, so refresh
+            # them when icon size / zoom change.
+            if self.windowHandle() is not None:
+                apply_layer_shell(
+                    self.windowHandle(),
+                    self.config.position,
+                    exclusive_zone=0 if self.config.auto_hide else panel_h,
+                    size=(0, win_h),
+                )
             self.resize(geo.width(), win_h)
             self.dock_bar.setGeometry(0, 0, geo.width(), win_h)
             self.dock_bar.panel_y_offset = zoom_overflow
+            self._ls_sync_auto_hide()
             self.dock_bar.refresh_layout()
             self.update_input_region()
             logger.info("layer-shell active")
@@ -291,7 +315,7 @@ class DockWindow(QWidget):
         if not self.config.auto_hide:
             return
         if self.layer_shell_active:
-            logger.info("auto-hide not supported with layer-shell yet")
+            self._ls_slide(True)
             return
         panel_h, zoom_overflow, _ = self._dock_sizes()
         # Hide by sliding window down so only 2px visible
@@ -307,6 +331,73 @@ class DockWindow(QWidget):
         self.hide_animation.setEasingCurve(QEasingCurve.Type.InCubic)
 
         QApplication.instance().installEventFilter(self)
+
+    # -- layer-shell auto-hide: panel slides inside the fixed-size surface --
+    def _ls_sync_auto_hide(self):
+        """Re-apply auto-hide state after layout/config changes."""
+        anim = getattr(self, "_ls_anim", None)
+        if anim is not None:
+            anim.stop()
+        if self.config.auto_hide:
+            if self.auto_hide_state == "hidden":
+                self.dock_bar.panel_y_offset = self._dock_sizes()[2] - 3
+                self._ls_mask_strip = True
+            elif not getattr(self, "_ls_armed", False):
+                self._ls_armed = True
+                QTimer.singleShot(2000, self._ls_initial_hide)
+        else:
+            self.auto_hide_state = "visible"
+            self._ls_mask_strip = False
+
+    def _ls_initial_hide(self):
+        if self.config.auto_hide and self.auto_hide_state == "visible":
+            self._ls_slide(True)
+
+    def _ls_slide(self, hidden: bool):
+        self.auto_hide_state = "hidden" if hidden else "visible"
+        _, zoom_overflow, win_h = self._dock_sizes()
+        target = win_h - 3 if hidden else zoom_overflow
+        if not hidden:
+            self._ls_mask_strip = False
+            self.update_input_region()
+        anim = getattr(self, "_ls_anim", None)
+        if anim is not None:
+            anim.stop()
+        anim = QVariantAnimation(self)
+        anim.setDuration(200)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.setStartValue(float(self.dock_bar.panel_y_offset))
+        anim.setEndValue(float(target))
+        anim.valueChanged.connect(self._ls_set_offset)
+
+        def _done():
+            if self.auto_hide_state == "hidden":
+                self._ls_mask_strip = True
+                self.update_input_region()
+
+        anim.finished.connect(_done)
+        self._ls_anim = anim
+        anim.start()
+
+    def _ls_set_offset(self, value):
+        self.dock_bar.panel_y_offset = int(value)
+        self.dock_bar.refresh_layout()
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self.layer_shell_active and self.config.auto_hide:
+            self.hide_timer.stop()
+            if self.auto_hide_state == "hidden":
+                self._ls_slide(False)
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        if (
+            self.layer_shell_active
+            and self.config.auto_hide
+            and self.auto_hide_state == "visible"
+        ):
+            self.hide_timer.start(self.config.auto_hide_delay_ms)
 
     def eventFilter(self, obj, event):
         if not self.config.auto_hide:
@@ -343,6 +434,10 @@ class DockWindow(QWidget):
 
     def start_hide(self):
         if self.auto_hide_state == "hidden":
+            return
+        if self.layer_shell_active:
+            if self.config.auto_hide:
+                self._ls_slide(True)
             return
         if (
             self.show_animation

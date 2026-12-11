@@ -212,19 +212,25 @@ def _open_path(path: str):
 
     from linxdock import file_manager
 
+    uri = _Path(path).resolve().as_uri()
+
+    def _launch():
+        if not file_manager.open_uri(uri):
+            logger.warning("open_uri failed for %s", uri)
+
     if _Path(path).is_dir():
         try:
             from linxdock import window_control
 
-            if window_control.raise_window_for_folder(path):
+            # On KWin the match result is asynchronous: True means "handled",
+            # and _launch runs later if no window shows the folder.
+            if window_control.raise_window_for_folder(path, on_not_found=_launch):
                 logger.debug("raise_window_for_folder succeeded for %s", path)
                 return
         except Exception as exc:
             logger.debug("raise_window_for_folder error for %s: %s", path, exc)
 
-    uri = _Path(path).resolve().as_uri()
-    if not file_manager.open_uri(uri):
-        logger.warning("open_uri failed for %s", uri)
+    _launch()
 
 
 # ---- Open-folder arrow tile ------------------------------------------------
@@ -565,7 +571,7 @@ class _FileRow(QWidget):
 #   • The topmost row is an "Open in Finder" header with a circular arrow icon.
 #   • Items are ordered newest at the bottom, oldest at the top (above header).
 
-_FAN_H_GAP = 6  # px gap between rows
+_FAN_H_GAP = 4  # px gap between rows
 _FAN_LABEL_PAD_H = 14  # horizontal padding inside label pill
 _FAN_LABEL_MAX_W = 220  # max label pill width (longer names get truncated with …)
 _FAN_ICON_GAP = 6  # gap between label pill right edge and icon left edge
@@ -818,7 +824,7 @@ class _ArcFanWidget(QWidget):
         from PyQt6.QtGui import QFont, QFontMetrics
 
         base_s = self._base_icon_size
-        base_rh = max(36, base_s + 8)  # row height at scale=1
+        base_rh = max(base_s + 2, 28)  # row height at scale=1
         gap = _FAN_H_GAP
 
         fm_font = QFont()
@@ -887,7 +893,7 @@ class _ArcFanWidget(QWidget):
             )
 
         # Header row
-        h_text = f"Open in {self._folder_name or 'Folder'}"
+        h_text = f"Open {self._folder_name or 'Folder'}"
         h_text_disp = _truncate(h_text, _FAN_LABEL_MAX_W - _FAN_LABEL_PAD_H * 2)
         h_sc = self._SCALE_TOP * 0.95
         h_rh = int(base_rh * h_sc)
@@ -1138,7 +1144,7 @@ class HomeFolderPopup(QWidget):
         parent_icon: "HomeDirFolderIcon",
         files: list[Path],
         config: DockConfig,
-        view_type: str = "grid",
+        view_type: str = "fan_stack",
     ):
         super().__init__(None, Qt.WindowType.FramelessWindowHint)
         self._parent_icon = parent_icon
