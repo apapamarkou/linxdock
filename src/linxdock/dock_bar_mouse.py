@@ -18,7 +18,7 @@ from PyQt6.QtGui import QCursor
 
 from .app_icon import AppIcon
 from .dock_bar_layout import SeparatorIcon
-from .folder_icon import FolderIcon, HomeDirFolderIcon
+from .folder_icon import HomeDirFolderIcon
 from .trash_icon import TrashIcon
 
 logger = logging.getLogger(__name__)
@@ -28,7 +28,7 @@ class DockBarMouseEvents:
     """Mixin providing mouse event handling and icon hit-testing for DockBar."""
 
     # ------------------------------------------------------------------ #
-    #  Icon hover callbacks (called by AppIcon / FolderIcon)
+    #  Icon hover callbacks (called by AppIcon / HomeDirFolderIcon)
     # ------------------------------------------------------------------ #
 
     def handle_icon_hover(self, icon) -> None:
@@ -98,7 +98,7 @@ class DockBarMouseEvents:
                 elif not icon.app_entry.is_running and icon.app_entry.exec_cmd:
                     logger.info(f"Launching {icon.app_entry.name}")
                     icon.launch_app()
-            elif isinstance(icon, (FolderIcon, HomeDirFolderIcon)):
+            elif isinstance(icon, HomeDirFolderIcon):
                 icon.toggle_popup()
             elif isinstance(icon, TrashIcon):
                 icon.open_trash()
@@ -116,7 +116,7 @@ class DockBarMouseEvents:
                 menu = create_icon_context_menu(icon, icon)
                 if menu is not None:
                     menu.exec(event.globalPosition().toPoint())
-            elif isinstance(icon, (FolderIcon, HomeDirFolderIcon)):
+            elif isinstance(icon, HomeDirFolderIcon):
                 icon.mouseReleaseEvent(event)
             elif isinstance(icon, TrashIcon):
                 icon._show_context_menu(event.globalPosition().toPoint())

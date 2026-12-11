@@ -410,27 +410,6 @@ def test_handle_bounce_app(dock_bar):
     mock_icon.start_bounce.assert_called_once()
 
 
-def test_add_folder_creates_folder(dock_bar):
-    """Test add_folder creates folder in config."""
-    folder_name = "Development"
-    children = ["/app1.desktop", "/app2.desktop"]
-
-    dock_bar.add_folder(folder_name, children)
-
-    assert folder_name in dock_bar.config.pinned_folders
-    assert dock_bar.config.pinned_folders[folder_name] == children
-
-
-def test_remove_folder_deletes_folder(dock_bar):
-    """Test remove_folder removes folder from config."""
-    folder_name = "Development"
-    dock_bar.config.pinned_folders = {folder_name: ["/app1.desktop"]}
-
-    dock_bar.remove_folder(folder_name)
-
-    assert folder_name not in dock_bar.config.pinned_folders
-
-
 def test_add_home_folder(dock_bar):
     """Test add_home_folder adds filesystem path."""
     folder_path = "/home/user/Documents"
@@ -448,16 +427,6 @@ def test_remove_home_folder(dock_bar):
     dock_bar.remove_home_folder(folder_path)
 
     assert folder_path not in dock_bar.config.pinned_home_folders
-
-
-def test_add_app_to_folder(dock_bar):
-    """Test add_app_to_folder appends app to folder children."""
-    folder_name = "Development"
-    dock_bar.config.pinned_folders = {folder_name: ["/app1.desktop"]}
-
-    dock_bar.add_app_to_folder(folder_name, "/app2.desktop")
-
-    assert "/app2.desktop" in dock_bar.config.pinned_folders[folder_name]
 
 
 def test_icon_at_returns_none_when_empty(dock_bar):

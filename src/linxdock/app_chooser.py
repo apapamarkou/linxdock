@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -159,28 +158,6 @@ def choose_application(parent=None, exclude: set[str] | None = None) -> str | No
     if dlg.exec() == QDialog.DialogCode.Accepted:
         return dlg.selected_desktop_path
     return None
-
-
-def ask_folder_name(parent=None, existing: list[str] | None = None) -> str | None:
-    """Ask for a new folder name, resolving conflicts with a numeric suffix."""
-    existing = existing or []
-    text, ok = QInputDialog.getText(
-        parent, "Add Folder", "Folder name:", text="New Folder"
-    )
-    if not ok or not text.strip():
-        return None
-    name = text.strip()
-    if name in existing:
-        n = 2
-        while f"{name} {n}" in existing:
-            n += 1
-        name = f"{name} {n}"
-    return name
-
-
-def ask_app_for_folder(parent=None, exclude: set[str] | None = None) -> str | None:
-    """Convenience wrapper: choose an application to add into a folder."""
-    return choose_application(parent, exclude)
 
 
 class HomeFolderDialog(QDialog):

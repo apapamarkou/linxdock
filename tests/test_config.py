@@ -59,25 +59,6 @@ def test_validate_pinned_apps_invalid_types(tmp_path):
     assert str(valid2) in validated.pinned_apps
 
 
-def test_validate_pinned_folders_invalid_types():
-    """Test that invalid folder structures are cleaned up."""
-    config = DockConfig(
-        pinned_folders={
-            "Valid": ["/path/one.desktop", "/path/two.desktop"],
-            123: ["should", "be", "removed"],  # Invalid key
-            "InvalidValue": "not a list",  # Invalid value
-            "MixedTypes": ["/valid.desktop", 456, None, "/another.desktop"],
-        }
-    )
-
-    validated = validate_config(config)
-    assert "Valid" in validated.pinned_folders
-    assert 123 not in validated.pinned_folders
-    assert "InvalidValue" not in validated.pinned_folders
-    assert "MixedTypes" in validated.pinned_folders
-    assert len(validated.pinned_folders["MixedTypes"]) == 2
-
-
 def test_atomic_save_uses_temp_file_then_replace(tmp_path):
     """save_config() writes to a temp file first, then atomically replaces the final path."""
     import os
@@ -352,48 +333,41 @@ def test_unknown_keys_ignored_with_warning(tmp_path, caplog):
     assert any("another_unknown" in msg for msg in warned_keys)
 
 
-# --- Requirement 9.5 / 10.7: confirm_trash_drop and confirm_folder_drop ---
+# --- Requirement 9.5: confirm_trash_drop ---
 
 
-def test_confirm_fields_default_to_true():
-    """Both confirmation fields default to True."""
+def test_confirm_trash_drop_defaults_to_true():
+    """confirm_trash_drop defaults to True."""
     config = DockConfig()
     assert config.confirm_trash_drop is True
-    assert config.confirm_folder_drop is True
 
 
-def test_confirm_fields_accept_false():
-    """Explicit False values pass validation unchanged."""
-    config = DockConfig(confirm_trash_drop=False, confirm_folder_drop=False)
+def test_confirm_trash_drop_accepts_false():
+    """Explicit False value passes validation unchanged."""
+    config = DockConfig(confirm_trash_drop=False)
     validated = validate_config(config)
     assert validated.confirm_trash_drop is False
-    assert validated.confirm_folder_drop is False
 
 
-def test_confirm_fields_coerce_non_bool_to_true(caplog):
+def test_confirm_trash_drop_coerces_non_bool_to_true(caplog):
     """Non-bool values are coerced to True and a warning is logged."""
     import logging
 
     for bad_value in ("yes", 1, 0, None, [], {}):
-        config = DockConfig(confirm_trash_drop=bad_value, confirm_folder_drop=bad_value)
+        config = DockConfig(confirm_trash_drop=bad_value)
         with caplog.at_level(logging.WARNING, logger="linxdock.config"):
             validated = validate_config(config)
         assert (
             validated.confirm_trash_drop is True
         ), f"confirm_trash_drop failed for {bad_value!r}"
-        assert (
-            validated.confirm_folder_drop is True
-        ), f"confirm_folder_drop failed for {bad_value!r}"
         assert any("confirm_trash_drop" in r.message for r in caplog.records)
-        assert any("confirm_folder_drop" in r.message for r in caplog.records)
         caplog.clear()
 
 
-def test_confirm_fields_round_trip(tmp_path):
-    """Confirm fields survive a save/load cycle."""
-    config = DockConfig(confirm_trash_drop=False, confirm_folder_drop=True)
+def test_confirm_trash_drop_round_trip(tmp_path):
+    """confirm_trash_drop survives a save/load cycle."""
+    config = DockConfig(confirm_trash_drop=False)
     path = tmp_path / "config.toml"
     assert save_config(config, path)
     loaded = load_config(path)
     assert loaded.confirm_trash_drop is False
-    assert loaded.confirm_folder_drop is True

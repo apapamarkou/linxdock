@@ -29,7 +29,7 @@ class RunningAppsState:
     Expects the following attributes to be present on ``self`` before
     ``update_running_apps`` is first called:
         config          – DockConfig instance
-        pinned_icons    – list of AppIcon / FolderIcon widgets
+        pinned_icons    – list of AppIcon widgets
 
     And the following methods:
         _refresh_zoom()

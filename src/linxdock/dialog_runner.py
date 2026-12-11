@@ -13,7 +13,6 @@ Usage:
 Dialogs:
     properties <desktop_path>          (no result)
     appchooser <exclude-json>          → chosen .desktop path or null
-    foldername <existing-json>          → folder name or null
     preferences                         (saves config; dock reloads via watcher)
 
 The final stdout line is a JSON object: {"result": ...} (or {"result": null}).
@@ -45,12 +44,6 @@ def run_appchooser(exclude: list[str]) -> None:
     from .app_chooser import choose_application
 
     _emit(choose_application(None, exclude=set(exclude)))
-
-
-def run_foldername(existing: list[str]) -> None:
-    from .app_chooser import ask_folder_name
-
-    _emit(ask_folder_name(None, existing=existing))
 
 
 def run_homefolder(existing: list[str]) -> None:
@@ -181,10 +174,6 @@ def main(argv=None) -> int:
     if dialog == "appchooser":
         exclude = json.loads(argv[1]) if len(argv) > 1 else []
         run_appchooser(exclude)
-        return 0
-    if dialog == "foldername":
-        existing = json.loads(argv[1]) if len(argv) > 1 else []
-        run_foldername(existing)
         return 0
     if dialog == "homefolder":
         existing = json.loads(argv[1]) if len(argv) > 1 else []

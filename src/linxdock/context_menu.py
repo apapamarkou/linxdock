@@ -451,8 +451,6 @@ def _add_application(parent):
     if dock_bar is None:
         return
     exclude = {p for p in dock_bar.config.pinned_apps if p != SEPARATOR_TOKEN}
-    for children in dock_bar.config.pinned_folders.values():
-        exclude.update(children)
 
     from .layer_shell import layer_shell_active
 

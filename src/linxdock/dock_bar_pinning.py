@@ -15,11 +15,11 @@ SEPARATOR_TOKEN = "::separator::"
 
 
 class DockBarPinning:
-    """Mixin that provides pin/unpin/reorder/folder management for DockBar.
+    """Mixin that provides pin/unpin/reorder/home-folder management for DockBar.
 
     Expects the following attributes to be present on ``self``:
         config          – DockConfig instance
-        pinned_icons    – list of AppIcon / FolderIcon widgets
+        pinned_icons    – list of AppIcon widgets
         running_icons   – list of unpinned AppIcon widgets
         home_folder_icons – list of HomeDirFolderIcon widgets
     And the following methods:
@@ -82,40 +82,6 @@ class DockBarPinning:
         self._rebuild()
 
     # ------------------------------------------------------------------ #
-    #  Named folders
-    # ------------------------------------------------------------------ #
-
-    def add_folder(self, name: str, children: list[str] | None = None):
-        """Create a new folder and optionally populate it."""
-        children = children or []
-        if name in self.config.pinned_folders:
-            n = 2
-            while f"{name} {n}" in self.config.pinned_folders:
-                n += 1
-            name = f"{name} {n}"
-        self.config.pinned_folders[name] = children
-        self._persist()
-        self._rebuild()
-
-    def remove_folder(self, name: str):
-        """Remove a folder from the config and dock."""
-        if name not in self.config.pinned_folders:
-            return
-        del self.config.pinned_folders[name]
-        self._persist()
-        self._rebuild()
-
-    def add_app_to_folder(self, folder_name: str, desktop_path: str):
-        """Append a .desktop path to an existing folder."""
-        if folder_name not in self.config.pinned_folders:
-            return
-        if desktop_path in self.config.pinned_folders[folder_name]:
-            return
-        self.config.pinned_folders[folder_name].append(desktop_path)
-        self._persist()
-        self._rebuild()
-
-    # ------------------------------------------------------------------ #
     #  Home-directory folders
     # ------------------------------------------------------------------ #
 
@@ -139,26 +105,6 @@ class DockBarPinning:
     # ------------------------------------------------------------------ #
     #  Reorder
     # ------------------------------------------------------------------ #
-
-    def reorder_folder(self, folder_name: str, new_index: int):
-        """Reorder a named folder within pinned_folders.
-
-        ``new_index`` counts Folder_Icon slots (0-based).  Drops outside the
-        Folder_Zone (new_index == -1) are silently ignored.
-        """
-        if new_index < 0:
-            return
-        keys = list(self.config.pinned_folders.keys())
-        if folder_name not in keys:
-            return
-        old_index = keys.index(folder_name)
-        new_index = max(0, min(new_index, len(keys) - 1))
-        if old_index == new_index:
-            return
-        keys.insert(new_index, keys.pop(old_index))
-        self.config.pinned_folders = {k: self.config.pinned_folders[k] for k in keys}
-        self._persist()
-        self._rebuild()
 
     def reorder_home_folder(self, folder_path: str, new_index: int):
         """Reorder a home-directory folder within pinned_home_folders.

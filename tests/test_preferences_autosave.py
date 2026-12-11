@@ -122,12 +122,6 @@ def test_confirm_trash_drop_checkbox_exists(dialog):
     assert isinstance(dialog.confirm_trash_drop_checkbox, QCheckBox)
 
 
-def test_confirm_folder_drop_checkbox_exists(dialog):
-    """Behavior tab must contain a 'confirm_folder_drop' checkbox (Req 13.7)."""
-    assert hasattr(dialog, "confirm_folder_drop_checkbox")
-    assert isinstance(dialog.confirm_folder_drop_checkbox, QCheckBox)
-
-
 def test_confirm_trash_drop_reflects_config_true(qapp_session):
     """confirm_trash_drop checkbox must be checked when config value is True."""
     cfg = DockConfig(confirm_trash_drop=True)
@@ -146,24 +140,6 @@ def test_confirm_trash_drop_reflects_config_false(qapp_session):
     qapp_session.processEvents()
 
 
-def test_confirm_folder_drop_reflects_config_true(qapp_session):
-    """confirm_folder_drop checkbox must be checked when config value is True."""
-    cfg = DockConfig(confirm_folder_drop=True)
-    dlg = PreferencesDialog(cfg)
-    assert dlg.confirm_folder_drop_checkbox.isChecked()
-    dlg.close()
-    qapp_session.processEvents()
-
-
-def test_confirm_folder_drop_reflects_config_false(qapp_session):
-    """confirm_folder_drop checkbox must be unchecked when config value is False."""
-    cfg = DockConfig(confirm_folder_drop=False)
-    dlg = PreferencesDialog(cfg)
-    assert not dlg.confirm_folder_drop_checkbox.isChecked()
-    dlg.close()
-    qapp_session.processEvents()
-
-
 def test_confirm_trash_drop_saved_in_get_config(dialog):
     """get_config() must include confirm_trash_drop from the checkbox state."""
     dialog.confirm_trash_drop_checkbox.setChecked(False)
@@ -173,14 +149,3 @@ def test_confirm_trash_drop_saved_in_get_config(dialog):
     dialog.confirm_trash_drop_checkbox.setChecked(True)
     cfg = dialog.get_config()
     assert cfg.confirm_trash_drop is True
-
-
-def test_confirm_folder_drop_saved_in_get_config(dialog):
-    """get_config() must include confirm_folder_drop from the checkbox state."""
-    dialog.confirm_folder_drop_checkbox.setChecked(False)
-    cfg = dialog.get_config()
-    assert cfg.confirm_folder_drop is False
-
-    dialog.confirm_folder_drop_checkbox.setChecked(True)
-    cfg = dialog.get_config()
-    assert cfg.confirm_folder_drop is True

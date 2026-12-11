@@ -27,7 +27,6 @@ class _FakeDockBar(QWidget):
         # Minimal config stub
         self.config = MagicMock()
         self.config.pinned_apps = []
-        self.config.pinned_folders = {}
         self.config.pinned_home_folders = []
         self.resize(400, 60)
         self.move(200, 500)

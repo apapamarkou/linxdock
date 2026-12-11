@@ -1,4 +1,4 @@
-"""Popup widgets for folder icons (app folder popup and home-directory folder popup)."""
+"""Popup widgets for folder icons (home-directory folder popup)."""
 
 import logging
 from pathlib import Path
@@ -20,14 +20,12 @@ from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
     QGridLayout,
     QLabel,
-    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from .config import DockConfig
-from .icon_theme import get_icon
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +37,11 @@ logger = logging.getLogger(__name__)
 _POPUP_SHOW_MS = 520  # ms for the open slide-up  (slower "rising" feel)
 _POPUP_HIDE_MS = 420  # ms for the close slide-down (slower "swallowed" feel)
 _POPUP_SLIDE_PX = 40  # px the popup travels during open/close
+
+_MAX_FILES = 10       # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
+_MAX_FAN_FILES = 9    # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
+_GRID_MAX_COLS = 5    # grid is at most 5 columns
+_GRID_MAX_ROWS = 5    # grid is at most 5 rows (24 items + 1 arrow = 5×5)
 
 
 def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
@@ -185,161 +188,6 @@ def _drag_file_from_overlay(
             pass
 
     return result
-
-
-class AppTile(QWidget):
-    """A visible, clickable app tile used inside folder popups."""
-
-    def __init__(self, app, config: DockConfig, on_launch=None):
-        super().__init__()
-        self.app_entry = app
-        self.config = config
-        self._on_launch = on_launch
-        self._drag_start_pos = None
-        size = config.icon_size
-        icon = get_icon(app.icon_name, size)
-        self._pixmap = icon.pixmap(QSize(size, size))
-        self.setToolTip(app.name)
-        self.setFixedSize(size + 16, size + 24)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_start_pos = event.pos()
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if (
-            not (event.buttons() & Qt.MouseButton.LeftButton)
-            or not self._drag_start_pos
-        ):
-            return
-        if (event.pos() - self._drag_start_pos).manhattanLength() < 8:
-            return
-        mime = QMimeData()
-        mime.setData(
-            "application/x-linxdock-reorder",
-            self.app_entry.desktop_path.encode("utf-8"),
-        )
-        drag = QDrag(self)
-        drag.setMimeData(mime)
-        drag.setPixmap(self._pixmap)
-        drag.setHotSpot(self._pixmap.rect().center())
-        logger.info("AppTile drag start: %s", self.app_entry.name)
-        drag.exec(Qt.DropAction.MoveAction | Qt.DropAction.CopyAction)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            from .context_menu import launch_action_cmd
-
-            if self.app_entry.exec_cmd:
-                launch_action_cmd(self.app_entry.exec_cmd)
-                logger.info(f"Launched {self.app_entry.name} from folder")
-            if self._on_launch:
-                self._on_launch()
-        super().mouseReleaseEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        size = self.config.icon_size
-        x = (self.width() - size) // 2
-        painter.drawPixmap(x, 0, size, size, self._pixmap)
-        painter.setPen(Qt.GlobalColor.white)
-        f = painter.font()
-        f.setPixelSize(10)
-        painter.setFont(f)
-        name = self.app_entry.name
-        if len(name) > 10:
-            name = name[:9] + "…"
-        painter.drawText(
-            0,
-            size + 2,
-            self.width(),
-            16,
-            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
-            name,
-        )
-
-
-class FolderPopup(QWidget):
-    """Popup window showing folder contents in grid (max 20 visible, then scrolls)."""
-
-    def __init__(self, parent, apps: list, config: DockConfig):
-        super().__init__(None, Qt.WindowType.FramelessWindowHint)
-        self.parent_folder = parent
-        self.apps = apps
-        self.config = config
-        self.setObjectName("FolderPopup")
-        self.setup_ui()
-
-    def setup_ui(self):
-        """Create popup grid UI."""
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-
-        if not self.apps:
-            # Empty folder placeholder
-            label = QLabel("Drag apps here\n(use right-click → Add App to Folder...)")
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            label.setStyleSheet("color: rgba(255, 255, 255, 150); padding: 24px;")
-            outer.addWidget(label)
-        else:
-            grid_host = QWidget()
-            layout = QGridLayout(grid_host)
-            layout.setSpacing(24)
-            layout.setContentsMargins(16, 16, 16, 16)
-
-            for i, app in enumerate(self.apps):
-                tile = AppTile(app, self.config, on_launch=self.close_after_launch)
-                row = i // 4
-                col = i % 4
-                layout.addWidget(tile, row, col)
-
-            if len(self.apps) > 20:
-                # Scrollable popup for large folders
-                scroll = QScrollArea()
-                scroll.setWidgetResizable(True)
-                scroll.setWidget(grid_host)
-                scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-                scroll.setFixedSize(
-                    4 * (self.config.icon_size + 28) + 24,
-                    5 * (self.config.icon_size + 40),
-                )
-                outer.addWidget(scroll)
-            else:
-                outer.addWidget(grid_host)
-
-        # Style
-        self.setStyleSheet("""
-            QWidget#FolderPopup {
-                background-color: rgba(30, 30, 46, 240);
-                border-radius: 12px;
-                border: 1px solid rgba(255, 255, 255, 50);
-            }
-        """)
-
-        self.adjustSize()
-
-    def close_after_launch(self):
-        """Close popup after app is launched."""
-        self.parent_folder.close_popup()
-
-    def focusOutEvent(self, event):
-        """Close when focus lost."""
-        self.close()
-        super().focusOutEvent(event)
-
-
-# ─────────────────────────────────────────────────────────────────────────── #
-#  Home-directory folder popup widgets                                        #
-# ─────────────────────────────────────────────────────────────────────────── #
-
-_MAX_FILES = 10  # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
-_MAX_FAN_FILES = 9  # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
-_GRID_MAX_COLS = 5  # grid is at most 5 columns
-_GRID_MAX_ROWS = 5  # grid is at most 5 rows (24 items + 1 arrow = 5×5)
-_ICON_PROVIDER = None  # lazy singleton so we don't pay the cost at import time
 
 
 def _file_icon_provider() -> QFileIconProvider:

@@ -22,7 +22,7 @@ from .dock_bar_paint import paint_dock_bar
 from .dock_bar_pinning import SEPARATOR_TOKEN, DockBarPinning
 from .dock_bar_state import RunningAppsState
 from .dock_bar_zoom import DockBarZoom
-from .folder_icon import FolderIcon, HomeDirFolderIcon
+from .folder_icon import HomeDirFolderIcon
 from .trash_icon import TrashIcon
 
 logger = logging.getLogger(__name__)
@@ -278,12 +278,6 @@ class DockBar(
                 icon.setParent(self)
                 icon.hide()  # we paint them, don't show as widgets
                 self.pinned_icons.append(icon)
-
-        for folder_name, children in self.config.pinned_folders.items():
-            fi = FolderIcon(folder_name, children, self.config)
-            fi.setParent(self)
-            fi.hide()
-            self.pinned_icons.append(fi)
 
         for folder_path in self.config.pinned_home_folders:
             vtype = self.config.home_folder_views.get(folder_path, "grid")

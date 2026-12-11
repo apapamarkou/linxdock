@@ -29,13 +29,6 @@ def _make_app_icon_mock(desktop_path: str) -> Mock:
     return icon
 
 
-def _make_folder_icon_mock() -> Mock:
-    """Minimal mock that looks like a FolderIcon (no app_entry)."""
-    icon = MagicMock(spec=[])  # no attributes except those we set
-    # FolderIcon does NOT have app_entry
-    return icon
-
-
 # ------------------------------------------------------------------ #
 #  Fixtures
 # ------------------------------------------------------------------ #
@@ -76,13 +69,11 @@ def dock_bar(qapp, config):
 # ------------------------------------------------------------------ #
 
 
-def _setup_bar_with_icons(bar, app_count: int, folder_count: int = 1):
-    """Populate bar.pinned_icons with app_count AppIcon mocks then folder_count FolderIcon mocks."""
+def _setup_bar_with_icons(bar, app_count: int):
+    """Populate bar.pinned_icons with app_count AppIcon mocks."""
     bar.pinned_icons.clear()
     for i in range(app_count):
         bar.pinned_icons.append(_make_app_icon_mock(f"/apps/app{i}.desktop"))
-    for _ in range(folder_count):
-        bar.pinned_icons.append(_make_folder_icon_mock())
     bar.home_folder_icons.clear()
     bar.running_icons.clear()
     # Scales: one per slot in _icon_slots() — only pinned items (no trash or separators)
@@ -91,11 +82,11 @@ def _setup_bar_with_icons(bar, app_count: int, folder_count: int = 1):
 
 
 def test_clamp_beyond_pinned_zone_returns_last_slot(dock_bar):
-    """When cursor is far right (past folders), reorder clamp returns pinned_app_count."""
-    _setup_bar_with_icons(dock_bar, app_count=3, folder_count=1)
+    """When cursor is far right, reorder clamp returns pinned_app_count."""
+    _setup_bar_with_icons(dock_bar, app_count=3)
 
     pinned_app_count = 3
-    # A very large x value that would land in folder or trash territory
+    # A very large x value that would land beyond all icons
     far_right_x = 99999
 
     idx = dock_bar._get_drop_index(far_right_x, is_reorder=True)
@@ -107,7 +98,7 @@ def test_clamp_beyond_pinned_zone_returns_last_slot(dock_bar):
 
 def test_no_clamp_when_not_reorder(dock_bar):
     """Without is_reorder, far-right x still returns pinned_app_count (unchanged logic)."""
-    _setup_bar_with_icons(dock_bar, app_count=3, folder_count=1)
+    _setup_bar_with_icons(dock_bar, app_count=3)
 
     pinned_app_count = 3
     far_right_x = 99999
@@ -122,7 +113,7 @@ def test_no_clamp_when_not_reorder(dock_bar):
 
 def test_clamp_does_not_affect_valid_positions(dock_bar):
     """Indices inside the Pinned_Zone are unchanged by clamping."""
-    _setup_bar_with_icons(dock_bar, app_count=4, folder_count=0)
+    _setup_bar_with_icons(dock_bar, app_count=4)
 
     # x=0 should map to index 0 (before first icon)
     idx_start = dock_bar._get_drop_index(0, is_reorder=True)
@@ -131,7 +122,7 @@ def test_clamp_does_not_affect_valid_positions(dock_bar):
 
 def test_clamp_with_zero_pinned_apps(dock_bar):
     """With no pinned apps, clamped index is always 0."""
-    _setup_bar_with_icons(dock_bar, app_count=0, folder_count=1)
+    _setup_bar_with_icons(dock_bar, app_count=0)
 
     idx = dock_bar._get_drop_index(99999, is_reorder=True)
     assert idx == 0
@@ -139,7 +130,7 @@ def test_clamp_with_zero_pinned_apps(dock_bar):
 
 def test_clamp_single_pinned_app(dock_bar):
     """With one pinned app and cursor far right, index is clamped to 1."""
-    _setup_bar_with_icons(dock_bar, app_count=1, folder_count=2)
+    _setup_bar_with_icons(dock_bar, app_count=1)
 
     idx = dock_bar._get_drop_index(99999, is_reorder=True)
     assert idx == 1
@@ -183,7 +174,7 @@ def test_trash_hover_not_set_when_cursor_outside_trash(dock_bar, monkeypatch):
     """Req 3.3: trash-delete visual state stays False when cursor is NOT over TrashIcon."""
     from unittest.mock import MagicMock
 
-    _setup_bar_with_icons(dock_bar, app_count=2, folder_count=0)
+    _setup_bar_with_icons(dock_bar, app_count=2)
 
     # Create a mock TrashIcon that is NOT the icon at the cursor position.
     trash = MagicMock()
@@ -209,7 +200,7 @@ def test_trash_hover_set_when_cursor_over_trash(dock_bar, monkeypatch):
     """Req 3.3: trash-delete visual state is True when cursor IS over TrashIcon."""
     from unittest.mock import MagicMock
 
-    _setup_bar_with_icons(dock_bar, app_count=2, folder_count=0)
+    _setup_bar_with_icons(dock_bar, app_count=2)
 
     trash = MagicMock()
     trash.drag_hover = False

@@ -1,4 +1,4 @@
-"""Folder icon widgets (app-folder and home-directory folder)."""
+"""Folder icon widgets (home-directory folder)."""
 
 import logging
 from pathlib import Path
@@ -9,10 +9,8 @@ from PyQt6.QtGui import QDrag, QIcon
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from .config import DockConfig
-from .desktop_entry import parse_desktop_file
 from . import file_ops as file_ops  # noqa: PLC0414 – re-exported for testing
 from .folder_popup import (
-    FolderPopup,
     HomeFolderPopup,
     _animate_popup_hide,
     _animate_popup_show,
@@ -42,278 +40,6 @@ def _safe_close(widget):
 
 
 _LIVE_SCANNERS: set = set()
-
-
-class FolderIcon(QWidget):
-    """Folder icon that opens popup grid of apps."""
-
-    def __init__(self, name: str, children: list[str], config: DockConfig):
-        super().__init__()
-        self.name = name
-        self.children = children
-        self.config = config
-        self.popup = None
-        self.setObjectName("FolderIcon")
-        self._setup_ui()
-
-    def _setup_ui(self):
-        icon = QIcon.fromTheme("folder")
-        self._pixmap = icon.pixmap(QSize(self.config.icon_size, self.config.icon_size))
-        self.setToolTip(self.name)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
-        self.setFixedSize(self.config.icon_size, self.config.icon_size)
-        self.setAcceptDrops(True)
-        self.drag_hover = False
-
-    def _dock_bar(self):
-        return _find_dock_bar(self)
-
-    def _add_app_to_folder(self):
-        from .app_chooser import choose_application
-        from .layer_shell import layer_shell_active
-
-        dock_bar = self._dock_bar()
-        if dock_bar is None:
-            return
-        exclude = {
-            p for paths in dock_bar.config.pinned_folders.values() for p in paths
-        }
-
-        def _apply(path):
-            if not path:
-                return
-            dock_bar.add_app_to_folder(self.name, path)
-            self.children = dock_bar.config.pinned_folders[self.name]
-            logger.info(f"Added {path} to folder '{self.name}'")
-
-        if layer_shell_active():
-            import json
-
-            from .dialog_runner import spawn_dialog
-
-            spawn_dialog("appchooser", [json.dumps(sorted(exclude))], on_result=_apply)
-        else:
-            _apply(choose_application(self.window(), exclude))
-
-    def _remove_folder(self):
-        dock_bar = self._dock_bar()
-        if dock_bar is not None:
-            dock_bar.remove_folder(self.name)
-            logger.info(f"Removed folder '{self.name}'")
-
-    def _accept_drop_mime(self, mime) -> bool:
-        return (
-            mime.hasFormat("application/x-linxdock-reorder")
-            or mime.hasFormat("application/x-linxdock-pin")
-            or mime.hasFormat("application/x-linxpad-desktop-path")
-        )
-
-    def move_files_into_folder(self, paths: list[Path]):
-        """Move *paths* into this folder, with optional confirmation (Req 10.1–10.6).
-
-        - Skips non-existent paths.
-        - If ``config.confirm_folder_drop`` is True, shows a Move_Confirmation.
-        - On confirm (or if confirmation is off), calls ``file_ops.move_into``.
-        - Collects failures/conflicts and shows a summary dialog.
-        """
-
-        # Resolve the filesystem path for this named folder (not applicable for
-        # HomeDirFolderIcon, which has its own override).
-        # For app-folder (FolderIcon), no filesystem path exists — ignore
-        # file drops silently (this method is only called by HomeDirFolderIcon).
-        # This base implementation is a no-op guard; HomeDirFolderIcon overrides.
-        logger.debug(
-            "FolderIcon.move_files_into_folder called on app folder '%s'; "
-            "file moves are only supported for home-directory folders",
-            self.name,
-        )
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_start_pos = event.pos()
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if not (event.buttons() & Qt.MouseButton.LeftButton):
-            return
-        if not hasattr(self, "_drag_start_pos"):
-            return
-        from PyQt6.QtWidgets import QApplication
-
-        if (
-            event.pos() - self._drag_start_pos
-        ).manhattanLength() < QApplication.startDragDistance():
-            return
-        mime = QMimeData()
-        mime.setData(
-            "application/x-linxdock-folder",
-            QByteArray(f"named:{self.name}".encode("utf-8")),
-        )
-        drag = QDrag(self)
-        drag.setMimeData(mime)
-        drag.setPixmap(self._pixmap)
-        drag.setHotSpot(self._pixmap.rect().center())
-        drag.exec(Qt.DropAction.MoveAction)
-
-    def dragEnterEvent(self, event):
-        # Let folder-reorder drags bubble up to DockBar
-        if event.mimeData().hasFormat("application/x-linxdock-folder"):
-            event.ignore()
-            return
-        if self._accept_drop_mime(event.mimeData()) or event.mimeData().hasUrls():
-            event.acceptProposedAction()
-            self.drag_hover = True
-            if self.parent():
-                self.parent().update()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event):
-        if event.mimeData().hasFormat("application/x-linxdock-folder"):
-            event.ignore()
-            return
-        if self._accept_drop_mime(event.mimeData()) or event.mimeData().hasUrls():
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragLeaveEvent(self, event):
-        self.drag_hover = False
-        if self.parent():
-            self.parent().update()
-        super().dragLeaveEvent(event)
-
-    def dropEvent(self, event):
-        mime = event.mimeData()
-        if mime.hasFormat("application/x-linxdock-folder"):
-            event.ignore()
-            return
-        desktop_path = None
-        for fmt in (
-            "application/x-linxdock-reorder",
-            "application/x-linxdock-pin",
-            "application/x-linxpad-desktop-path",
-        ):
-            if mime.hasFormat(fmt):
-                desktop_path = bytes(mime.data(fmt)).decode("utf-8")
-                break
-
-        self.drag_hover = False
-        if self.parent():
-            self.parent().update()
-
-        if desktop_path:
-            dock_bar = self._dock_bar()
-            if dock_bar is not None and desktop_path not in self.children:
-                dock_bar.add_app_to_folder(self.name, desktop_path)
-                self.children = dock_bar.config.pinned_folders[self.name]
-                logger.info("Dropped '%s' into folder '%s'", desktop_path, self.name)
-            event.acceptProposedAction()
-        elif mime.hasUrls():
-            # App-folders (FolderIcon) represent collections of .desktop shortcuts,
-            # not filesystem directories — file drops are not meaningful here.
-            # Req 10.6: silently ignore.
-            logger.debug(
-                "FolderIcon '%s': external file drop ignored (not a filesystem folder)",
-                self.name,
-            )
-            event.ignore()
-        else:
-            event.ignore()
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.toggle_popup()
-        elif event.button() == Qt.MouseButton.RightButton:
-            from .layer_shell import layer_shell_active
-
-            items = [
-                ("Open Folder", self.show_popup, True),
-                ("Add App to Folder...", self._add_app_to_folder, True),
-                ("Remove Folder", self._remove_folder, True),
-            ]
-            if layer_shell_active():
-                from .context_menu import _show_overlay_menu
-
-                dock_window = self.window()
-                anchor = dock_window.local_to_screen(
-                    self.mapTo(dock_window, self.rect().center())
-                )
-                _show_overlay_menu(items, anchor, self, dock_window=dock_window)
-            else:
-                menu = QMenu(self)
-                menu.addAction(
-                    QIcon.fromTheme("folder-open"), "Open Folder", self.show_popup
-                )
-                menu.addAction(
-                    QIcon.fromTheme("list-add"),
-                    "Add App to Folder...",
-                    self._add_app_to_folder,
-                )
-                menu.addAction(
-                    QIcon.fromTheme("list-remove"), "Remove Folder", self._remove_folder
-                )
-                menu.exec(event.globalPosition().toPoint())
-        else:
-            super().mouseReleaseEvent(event)
-
-    def paintEvent(self, event):
-        """No-op: DockBar paints us."""
-
-    def toggle_popup(self):
-        if self.popup and self.popup.isVisible():
-            self.close_popup()
-        else:
-            self.show_popup()
-
-    def show_popup(self):
-        """Show folder popup with app grid (or the empty-folder placeholder)."""
-        apps = [
-            app
-            for desktop_path in self.children
-            if (app := parse_desktop_file(desktop_path)) is not None
-        ]
-        content = FolderPopup(self, apps, self.config)
-
-        from .layer_shell import layer_shell_active
-
-        if layer_shell_active():
-            from .overlay_popup import OverlayPopup
-
-            dock_window = self.window()
-            anchor = dock_window.local_to_screen(
-                self.mapTo(dock_window, self.rect().center())
-            )
-            self.popup = OverlayPopup(
-                content,
-                anchor,
-                self.screen(),
-                placement="above",
-                dock_window=dock_window,
-            )
-            self.popup.closed.connect(lambda: setattr(self, "popup", None))
-            _animate_popup_show(content)
-            logger.info(f"overlay popup: folder '{self.name}' with {len(apps)} apps")
-        else:
-            self.popup = content
-            icon_pos = self.mapToGlobal(QPoint(0, 0))
-            py = icon_pos.y() - content.height() - 10
-            if py < self.screen().geometry().top():
-                py = icon_pos.y() + self.height() + 10
-            content.move(icon_pos.x(), py)
-            content.show()
-            _animate_popup_show(content)
-            logger.info(f"native popup: folder '{self.name}' with {len(apps)} apps")
-
-    def close_popup(self):
-        """Close folder popup with slide-down animation."""
-        if not self.popup:
-            return
-        popup_ref = self.popup
-        content = getattr(popup_ref, "_content", None) or popup_ref
-        self.popup = None
-        _animate_popup_hide(content, lambda: _safe_close(popup_ref))
 
 
 class HomeDirFolderIcon(QWidget):
@@ -554,21 +280,12 @@ class HomeDirFolderIcon(QWidget):
         event.acceptProposedAction()
 
     def _move_files_into(self, paths: list[Path]):
-        """Move *paths* into this folder (Req 10.1–10.6).
+        """Move *paths* into this folder.
 
-        - Shows Move_Confirmation when ``config.confirm_folder_drop`` is True.
-        - On confirm (or if confirmation is disabled), calls ``file_ops.move_into``.
-        - Skips same-parent and self-drop silently.
-        - Shows a summary dialog for failures/conflicts.
+        Calls ``file_ops.move_into``, skips same-parent and self-drop silently,
+        and shows a summary dialog for failures/conflicts.
         """
         target_dir = Path(self.folder_path)
-
-        if self.config.confirm_folder_drop:
-            if not file_ops.confirm_move(self.window(), paths, f'"{target_dir.name}"'):
-                logger.debug(
-                    "_move_files_into: user cancelled for '%s'", self.folder_path
-                )
-                return
 
         results = file_ops.move_into(paths, target_dir)
 

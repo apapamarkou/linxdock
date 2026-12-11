@@ -14,7 +14,7 @@ Expects the following on ``self``:
     _ghost_prev_index, _ghost_prev_slot_width
     _dragged_desktop_path, _anim_timer, _base, _scales
     _compute_layout(), _panel_left(), _icon_at()
-    pin_app(), reorder_pinned_app(), reorder_folder(), reorder_home_folder()
+    pin_app(), reorder_pinned_app(), reorder_home_folder()
 """
 
 import logging
@@ -93,11 +93,11 @@ class DockBarDragDrop:
                 self.trash_icon.drag_hover = True
                 self.trash_icon.update()
             else:
-                # Update hover state on folder icons for uri-list drags
-                from .folder_icon import FolderIcon, HomeDirFolderIcon
+                # Update hover state on home-folder icons for uri-list drags
+                from .folder_icon import HomeDirFolderIcon
 
                 child = self.childAt(pos)
-                if isinstance(child, (FolderIcon, HomeDirFolderIcon)):
+                if isinstance(child, HomeDirFolderIcon):
                     child.drag_hover = True
                     self.update()
         else:
@@ -113,7 +113,7 @@ class DockBarDragDrop:
             if event.mimeData().hasUrls():
                 event.acceptProposedAction()
                 pos = event.position().toPoint()
-                from .folder_icon import FolderIcon, HomeDirFolderIcon
+                from .folder_icon import HomeDirFolderIcon
 
                 child = self.childAt(pos)
                 # Update trash hover
@@ -122,24 +122,17 @@ class DockBarDragDrop:
                     if over_trash != self.trash_icon.drag_hover:
                         self.trash_icon.drag_hover = over_trash
                         self.trash_icon.update()
-                # Update folder icon hover
-                if isinstance(child, (FolderIcon, HomeDirFolderIcon)):
+                # Update home-folder icon hover
+                if isinstance(child, HomeDirFolderIcon):
                     if not child.drag_hover:
                         child.drag_hover = True
                         self.update()
                 else:
                     # Clear any folder hover when cursor moves off
-                    for icon_list in (
-                        getattr(self, "pinned_icons", []),
-                        getattr(self, "home_folder_icons", []),
-                    ):
-                        for ic in icon_list:
-                            if (
-                                isinstance(ic, (FolderIcon, HomeDirFolderIcon))
-                                and ic.drag_hover
-                            ):
-                                ic.drag_hover = False
-                                self.update()
+                    for ic in getattr(self, "home_folder_icons", []):
+                        if isinstance(ic, HomeDirFolderIcon) and ic.drag_hover:
+                            ic.drag_hover = False
+                            self.update()
             else:
                 event.ignore()
             return
@@ -185,17 +178,13 @@ class DockBarDragDrop:
         if self.trash_icon and self.trash_icon.drag_hover:
             self.trash_icon.drag_hover = False
             self.trash_icon.update()
-        # Clear folder icon hover states on leave
-        from .folder_icon import FolderIcon, HomeDirFolderIcon
+        # Clear home-folder icon hover states on leave
+        from .folder_icon import HomeDirFolderIcon
 
-        for icon_list in (
-            getattr(self, "pinned_icons", []),
-            getattr(self, "home_folder_icons", []),
-        ):
-            for ic in icon_list:
-                if isinstance(ic, (FolderIcon, HomeDirFolderIcon)) and ic.drag_hover:
-                    ic.drag_hover = False
-                    self.update()
+        for ic in getattr(self, "home_folder_icons", []):
+            if isinstance(ic, HomeDirFolderIcon) and ic.drag_hover:
+                ic.drag_hover = False
+                self.update()
         self.update()
         super().dragLeaveEvent(event)
 
@@ -219,10 +208,7 @@ class DockBarDragDrop:
             payload = bytes(mime.data("application/x-linxdock-folder")).decode("utf-8")
             # -1 insertion_index means the cursor was outside the Folder_Zone
             if self.insertion_index is not None and self.insertion_index >= 0:
-                if payload.startswith("named:"):
-                    folder_name = payload[len("named:") :]
-                    self.reorder_folder(folder_name, self.insertion_index)
-                elif payload.startswith("home:"):
+                if payload.startswith("home:"):
                     folder_path = payload[len("home:") :]
                     self.reorder_home_folder(folder_path, self.insertion_index)
             event.acceptProposedAction()
@@ -235,7 +221,7 @@ class DockBarDragDrop:
                     self.trash_icon.move_files_to_trash(paths)
                 event.acceptProposedAction()
             else:
-                # Route to the child widget under the cursor (AppIcon, FolderIcon…).
+                # Route to the child widget under the cursor (AppIcon, HomeDirFolderIcon…).
                 # AppIcon.dropEvent handles external uri-list file drops (Req 6.4).
                 child = self.childAt(pos)
                 if child is not None and hasattr(child, "dropEvent"):
@@ -299,16 +285,12 @@ class DockBarDragDrop:
     # ------------------------------------------------------------------ #
 
     def _get_folder_drop_index(self, widget_x: int, payload: str) -> int:
-        """Return a Folder_Zone–clamped insertion index for a folder drag.
+        """Return a Folder_Zone–clamped insertion index for a home-folder drag.
 
-        The Folder_Zone spans all FolderIcon (named) and HomeDirFolderIcon
-        (home) slots within ``_icon_slots()``.  Slots outside that zone
-        return -1 to signal "outside zone".
-
-        ``payload`` carries a ``named:<name>`` or ``home:<path>`` prefix so
-        we can exclude the dragged icon from the count.
+        The Folder_Zone spans all HomeDirFolderIcon slots within ``_icon_slots()``.
+        Slots outside that zone return -1 to signal "outside zone".
         """
-        from .folder_icon import FolderIcon, HomeDirFolderIcon
+        from .folder_icon import HomeDirFolderIcon
 
         saved_w = self._ghost_slot_width
         saved_prev_w = self._ghost_prev_slot_width
@@ -324,11 +306,11 @@ class DockBarDragDrop:
         pl = self._panel_left(panel_w)
         slots = self._icon_slots()
 
-        # Find the range of folder slots in _icon_slots().
+        # Find the range of home-folder slots in _icon_slots().
         folder_start_slot = None
         folder_end_slot = None
         for i, icon in enumerate(slots):
-            if isinstance(icon, (FolderIcon, HomeDirFolderIcon)):
+            if isinstance(icon, HomeDirFolderIcon):
                 if folder_start_slot is None:
                     folder_start_slot = i
                 folder_end_slot = i
@@ -339,7 +321,7 @@ class DockBarDragDrop:
 
         # Count how many folder icons precede the cursor, clamped to zone.
         folder_count = sum(
-            1 for icon in slots if isinstance(icon, (FolderIcon, HomeDirFolderIcon))
+            1 for icon in slots if isinstance(icon, HomeDirFolderIcon)
         )
 
         idx = 0
@@ -348,7 +330,7 @@ class DockBarDragDrop:
                 break
             if widget_x <= pl + centers[slot_i]:
                 break
-            if isinstance(slots[slot_i], (FolderIcon, HomeDirFolderIcon)):
+            if isinstance(slots[slot_i], HomeDirFolderIcon):
                 idx += 1
         else:
             idx = folder_count
@@ -371,16 +353,11 @@ class DockBarDragDrop:
         return idx
 
     def _folder_pixmap_for_payload(self, payload: str):
-        """Return the QPixmap for the folder being dragged, or None."""
-        from .folder_icon import FolderIcon, HomeDirFolderIcon
+        """Return the QPixmap for the home-folder being dragged, or None."""
+        from .folder_icon import HomeDirFolderIcon
 
-        if payload.startswith("named:"):
-            name = payload[len("named:") :]
-            for icon in self.pinned_icons:
-                if isinstance(icon, FolderIcon) and icon.name == name:
-                    return icon._pixmap
-        elif payload.startswith("home:"):
-            path = payload[len("home:") :]
+        if payload.startswith("home:"):
+            path = payload[len("home:"):]
             for icon in self.home_folder_icons:
                 if isinstance(icon, HomeDirFolderIcon) and icon.folder_path == path:
                     return icon._pixmap

@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, patch
 def _make_dock_bar():
     db = MagicMock()
     db.config.pinned_apps = []
-    db.config.pinned_folders = {}
     db.config.pinned_home_folders = set()
     db._icon_slots.return_value = []
     return db

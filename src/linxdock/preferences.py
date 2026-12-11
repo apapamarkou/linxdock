@@ -86,7 +86,6 @@ class PreferencesDialog(QDialog):
         self.show_labels_checkbox.toggled.connect(self._schedule_save)
         self.label_font_size_spinbox.valueChanged.connect(self._schedule_save)
         self.confirm_trash_drop_checkbox.toggled.connect(self._schedule_save)
-        self.confirm_folder_drop_checkbox.toggled.connect(self._schedule_save)
 
         # Advanced tab
         self.multi_monitor_combo.currentIndexChanged.connect(self._schedule_save)
@@ -242,13 +241,6 @@ class PreferencesDialog(QDialog):
             "Confirm before moving to trash:", self.confirm_trash_drop_checkbox
         )
 
-        # Confirm before moving into folder
-        self.confirm_folder_drop_checkbox = QCheckBox()
-        self.confirm_folder_drop_checkbox.setChecked(self.config.confirm_folder_drop)
-        layout.addRow(
-            "Confirm before moving into folder:", self.confirm_folder_drop_checkbox
-        )
-
         return tab
 
     def create_advanced_tab(self) -> QWidget:
@@ -328,11 +320,9 @@ class PreferencesDialog(QDialog):
             bounce_on_notify=self.config.bounce_on_notify,
             appearance=appearance,
             pinned_apps=self.config.pinned_apps,
-            pinned_folders=self.config.pinned_folders,
             pinned_home_folders=self.config.pinned_home_folders,
             home_folder_views=self.config.home_folder_views,
             multi_monitor=multi_monitor_map[self.multi_monitor_combo.currentIndex()],
             workspace_awareness=self.workspace_awareness_checkbox.isChecked(),
             confirm_trash_drop=self.confirm_trash_drop_checkbox.isChecked(),
-            confirm_folder_drop=self.confirm_folder_drop_checkbox.isChecked(),
         )

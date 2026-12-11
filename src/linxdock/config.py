@@ -55,8 +55,6 @@ class DockConfig:
 
     # Pinned apps
     pinned_apps: list[str] = field(default_factory=list)
-    pinned_folders: dict[str, list[str]] = field(default_factory=dict)
-
     # Pinned home-directory folders (filesystem paths shown as recent-files fans)
     pinned_home_folders: list[str] = field(default_factory=list)
     # Per-folder view type: "grid" | "list" | "fan_stack"
@@ -64,7 +62,6 @@ class DockConfig:
 
     # File operation confirmations
     confirm_trash_drop: bool = True
-    confirm_folder_drop: bool = True
 
     # Advanced
     multi_monitor: str = "all"
@@ -276,9 +273,6 @@ def validate_config(config: DockConfig) -> DockConfig:
     config.pinned_apps = _validate_string_list(
         config.pinned_apps, "pinned_apps", errors
     )
-    config.pinned_folders = _validate_dict_of_string_lists(
-        config.pinned_folders, "pinned_folders", errors
-    )
     config.home_folder_views = _validate_dict_of_strings(
         config.home_folder_views, "home_folder_views", errors
     )
@@ -298,12 +292,6 @@ def validate_config(config: DockConfig) -> DockConfig:
             f"confirm_trash_drop: expected bool, got {type(config.confirm_trash_drop).__name__}, using default True"
         )
         config.confirm_trash_drop = True
-
-    if not isinstance(config.confirm_folder_drop, bool):
-        errors.append(
-            f"confirm_folder_drop: expected bool, got {type(config.confirm_folder_drop).__name__}, using default True"
-        )
-        config.confirm_folder_drop = True
 
     if config.multi_monitor not in ("all", "primary"):
         config.multi_monitor = "all"
