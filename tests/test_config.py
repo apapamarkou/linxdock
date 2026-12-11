@@ -414,3 +414,21 @@ def test_position_validation_message_contains_top(caplog):
     assert "bottom" in logged
     assert "left" in logged
     assert "right" in logged
+
+
+def test_load_config_backup_on_parse_failure(tmp_path):
+    """On TOML parse failure, original config is backed up to .toml.bak and defaults returned."""
+    invalid_toml = "this is = = bad\n"
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(invalid_toml)
+
+    config = load_config(config_path)
+
+    # Defaults returned
+    assert config.position == "bottom"
+    assert config.icon_size == 48
+
+    # Backup file exists with original content
+    backup_path = config_path.with_suffix(".toml.bak")
+    assert backup_path.exists()
+    assert backup_path.read_text() == invalid_toml

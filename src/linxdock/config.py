@@ -2,6 +2,7 @@
 
 import logging
 import os
+import shutil
 import tempfile
 import tomllib
 from dataclasses import asdict, dataclass, field
@@ -329,6 +330,17 @@ def load_config(path: Path | None = None) -> DockConfig:
 
     except (OSError, ValueError, KeyError, TypeError, tomllib.TOMLDecodeError) as e:
         logger.error(f"Failed to load config: {e}")
+        if config_path.exists():
+            backup_path = config_path.with_suffix(".toml.bak")
+            try:
+                shutil.copy2(config_path, backup_path)
+                logger.warning(
+                    f"Config parse failed; backed up original to {backup_path}"
+                )
+            except OSError:
+                logger.warning(
+                    f"Config parse failed; could not create backup at {backup_path}"
+                )
         return get_default_config()
 
 
