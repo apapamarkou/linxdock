@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,41 +53,53 @@ def move_into(paths: list[Path], target_dir: Path) -> list[Result]:
     """
     results: list[Result] = []
     for path in paths:
-        path = path.resolve()
+        src = Path(os.path.abspath(path))
         target = target_dir.resolve()
 
-        # Req 10.6: same parent → ignore
-        if path.parent == target:
-            logger.debug("move_into: %s is already in %s, skipping", path, target)
+        # Req 10.6: same parent → ignore (compare resolved parents)
+        if src.parent.resolve() == target:
+            logger.debug("move_into: %s is already in %s, skipping", src, target)
+            results.append(Result(path=src, ok=False, error="Already in target folder"))
+            continue
+
+        # Req 10.6: item is the target itself → ignore (compare resolved paths)
+        if src.resolve() == target:
+            logger.debug("move_into: source and target are the same: %s, skipping", src)
             results.append(
-                Result(path=path, ok=False, error="Already in target folder")
+                Result(path=src, ok=False, error="Source and target are the same")
             )
             continue
 
-        # Req 10.6: item is the target itself → ignore
-        if path == target:
-            logger.debug(
-                "move_into: source and target are the same: %s, skipping", path
-            )
-            results.append(
-                Result(path=path, ok=False, error="Source and target are the same")
-            )
-            continue
+        # Check: moving a folder into itself or its child
+        if src.is_dir() and not src.is_symlink():
+            try:
+                target.relative_to(src.resolve())
+                logger.warning(
+                    "move_into: cannot move folder into itself or its child: %s -> %s",
+                    src,
+                    target,
+                )
+                results.append(
+                    Result(path=src, ok=False, error="Cannot move a folder into itself")
+                )
+                continue
+            except ValueError:
+                pass
 
-        dest = target / path.name
+        dest = target / src.name
 
         # Req 10.5: collision → skip, report
         if dest.exists():
-            msg = f"'{path.name}' already exists in target folder"
+            msg = f"'{src.name}' already exists in target folder"
             logger.warning("move_into: %s", msg)
-            results.append(Result(path=path, ok=False, error=msg))
+            results.append(Result(path=src, ok=False, error=msg))
             continue
 
         try:
-            shutil.move(str(path), str(dest))
-            results.append(Result(path=path, ok=True))
+            shutil.move(str(src), str(dest))
+            results.append(Result(path=src, ok=True))
         except OSError as exc:
-            logger.warning("move_into: failed to move %s → %s: %s", path, dest, exc)
-            results.append(Result(path=path, ok=False, error=str(exc)))
+            logger.warning("move_into: failed to move %s → %s: %s", src, dest, exc)
+            results.append(Result(path=src, ok=False, error=str(exc)))
 
     return results
