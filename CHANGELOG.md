@@ -14,13 +14,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Standalone preferences app** — `linxdock-preferences` runs as a separate process with single-instance enforcement (raises the existing window if already open). Settings apply immediately via a 150 ms debounce save; the dock reloads via file-watcher without restarting.
 - **Folder popup improvements** — subdirectories are listed before files; full-name tooltips appear on truncated entries; "Open in file manager" raises an existing file manager window rather than opening a new one; grid spacing increased for readability.
 - **File drops on the Trash icon** — dragging files onto the Trash moves them to `~/.local/share/Trash`. An optional confirmation dialog is controlled by `confirm_trash_drop` (default `true`).
-- **File drops on Folder icons** — dragging files onto a pinned folder moves them into that folder with no-overwrite protection. An optional confirmation dialog is controlled by `confirm_folder_drop` (default `true`).
+- **File drops on home-folder icons** — dragging files onto a pinned home folder moves them into that folder with no-overwrite protection.
 - **File drops on App icons** — dragging files onto an application icon launches the app with the dropped file paths as arguments, correctly expanding `.desktop` `%f`/`%u`/`%F`/`%U` field codes.
-- **Folder drag-reorder** — pinned folders can be reordered by drag-and-drop using the `application/x-linxdock-folder` MIME type; order is persisted to config.
+- **Folder drag-reorder** — pinned home folders can be reordered by drag-and-drop using the `application/x-linxdock-folder` MIME type; order is persisted to config.
 - **SVG icons** — `linxdock.svg` and `linxdock-preferences.svg` added to `src/linxdock/icons/`; both are installed to the hicolor icon theme.
 - **Desktop files** — `linxdock.desktop` and `linxdock-preferences.desktop` register both apps in the system application menu.
 - **Packaging scripts** — `make packages` builds `.deb`, Fedora/openSUSE `.rpm`, Arch `PKGBUILD`, AppImage, and source tarball. `make package` runs an interactive format selector. `make test-packages` validates built packages.
-- **Confirmation config keys** — `confirm_trash_drop` and `confirm_folder_drop` added to `DockConfig` with validation.
+- **Confirmation config key** — `confirm_trash_drop` added to `DockConfig` with validation.
+
+### Removed
+- **App folders** — named folders of pinned applications (the "drag icons here" folder), the `pinned_folders` config key, and the "Add Folder" name dialog for app folders are removed. Home-directory folders are unchanged.
 
 ### Fixed
 
@@ -46,7 +49,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **README configuration examples** — corrected key names (`zoom_scale` →
   `zoom_factor`, `auto_hide_enabled` → `auto_hide`), documented RGBA color
   format, fixed `LINXDOCK_KB` documentation, and noted legacy key migration.
-- **Configuration validation** — `pinned_apps`, `pinned_folders`, and
+- **Configuration validation** — `pinned_apps` and
   `home_folder_views` now reject entries with wrong types instead of crashing;
   `zoom_range` validation no longer hardcodes the value to 3; `TypeError` added
   to config-reload exception handling.

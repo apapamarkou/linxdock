@@ -126,22 +126,6 @@ pinned_apps = [
 
 ---
 
-### `pinned_folders`
-
-**Type:** table where each value is an array of strings — `dict[str, list[str]]`  
-**Default:** `{}`  
-**Format:** `name = ["/path/one", "/path/two"]`
-
-Non-string keys and non-string list items are skipped (warning logged).
-
-```toml
-[pinned_folders]
-Dev = ["/home/user/Projects"]
-Media = ["/home/user/Music", "/home/user/Videos"]
-```
-
----
-
 ### `pinned_home_folders`
 
 **Type:** array of strings  
@@ -223,7 +207,7 @@ is reset to its default.
 
 ### Type mismatches in collections
 
-`pinned_apps`, `pinned_folders`, `pinned_home_folders`, and `home_folder_views` tolerate
+`pinned_apps`, `pinned_home_folders`, and `home_folder_views` tolerate
 partial type errors: invalid individual items are skipped and the rest are kept.
 
 ---
@@ -251,7 +235,6 @@ partial type errors: invalid individual items are skipped and the rest are kept.
 | `appearance.padding` | ✅ | — |
 | `appearance.icon_spacing` | ✅ | — |
 | `pinned_apps` | ✅ | — |
-| `pinned_folders` | ✅ | — |
 | `pinned_home_folders` | ✅ | — |
 | `home_folder_views` | ✅ | — |
 | `multi_monitor` | — | ✅ |

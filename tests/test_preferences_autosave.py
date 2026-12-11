@@ -111,7 +111,7 @@ def test_debounce_coalesces_rapid_changes(qapp_session, default_config):
     assert 1 <= len(saved) <= 2, f"Expected debounced to 1-2 saves, got {len(saved)}"
 
 
-# ---------------------------------------------------------------------------
+# 3. Confirm-trash-drop checkbox
 # 3. Confirm-trash-drop and confirm-folder-drop checkboxes
 # ---------------------------------------------------------------------------
 

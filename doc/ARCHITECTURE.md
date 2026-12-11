@@ -51,16 +51,6 @@ QApplication (singleton, app-level)
     │   │   │
     │   │   ├── SeparatorWidget (QFrame, before trash)
     │   │   │
-    │   │   ├── FolderIcon (QWidget, special AppIcon subclass)
-    │   │   │   │
-    │   │   │   ├── IconButton (shows folder icon)
-    │   │   │   │
-    │   │   │   └── FolderPopup (QWidget, frameless, popup window)
-    │   │   │       │
-    │   │   │       └── QGridLayout
-    │   │   │           │
-    │   │   │           └── AppIcon* (folder contents, 3-4 columns)
-    │   │   │
     │   │   └── TrashIcon (QWidget, special icon, drag-accept)
     │   │       │
     │   │       ├── IconButton (trash icon, opens file manager)
@@ -138,9 +128,9 @@ QApplication (singleton, app-level)
 ### Component Ownership Rules
 
 1. **DockWindow** owns DockBar and PreferencesDialog
-2. **DockBar** owns all AppIcon, FolderIcon, TrashIcon, SeparatorWidget instances
+2. **DockBar** owns all AppIcon, HomeDirFolderIcon, TrashIcon, SeparatorWidget instances
 3. **AppIcon** owns its IconButton, BadgeLabel, RunningDot painters
-4. **FolderIcon** owns its FolderPopup (created on demand)
+4. **HomeDirFolderIcon** owns its HomeFolderPopup (created on demand)
 5. **ContextMenu** is created transiently and destroyed after use
 6. **WindowPreviewTooltip** is owned by DockBar, cached for performance
 
@@ -242,7 +232,7 @@ Each module has a single, well-defined responsibility:
 ---
 
 #### `dock_bar_pinning.py`
-**Responsibility:** Pin/unpin logic, separator tokens, folder management, home-directory folder management, and reorder with animated slide transitions.  
+**Responsibility:** Pin/unpin logic, separator tokens, home-directory folder management, and reorder with animated slide transitions.  
 **Classes:**
 - `DockBarPinning`: Mixin for `DockBar`
 
@@ -250,7 +240,6 @@ Each module has a single, well-defined responsibility:
 - `pin_app(desktop_path, index)`: Validate and add to `config.pinned_apps`; call `_rebuild()`
 - `unpin_app(desktop_path)`: Remove from `config.pinned_apps`; call `_rebuild()`
 - `add_separator(index)`: Insert `SEPARATOR_TOKEN` (`"::separator::"`) into pinned list
-- `add_folder(name, children)` / `remove_folder(name)` / `add_app_to_folder(...)`
 - `add_home_folder(folder_path)` / `remove_home_folder(folder_path)`
 - `reorder_pinned_app(desktop_path, new_index)`: Reorder with `QParallelAnimationGroup` animation
 
@@ -349,13 +338,12 @@ Each module has a single, well-defined responsibility:
 ---
 
 #### `folder_icon.py`
-**Responsibility:** `FolderIcon` and `HomeDirFolderIcon` dock widgets — open/close popup, forward scan results to `HomeFolderPopup`.  
+**Responsibility:** `HomeDirFolderIcon` dock widget — open/close popup, forward scan results to `HomeFolderPopup`.  
 **Classes:**
-- `FolderIcon(AppIcon)`: Named-folder icon (backed by a list of .desktop files from config)
 - `HomeDirFolderIcon`: Filesystem-directory folder icon; launches `FolderScannerThread` for async scans
 
 **Key Methods:**
-- `open_folder()` / `close_folder()`: Show/hide `FolderPopup` or `HomeFolderPopup`
+- `open_folder()` / `close_folder()`: Show/hide `HomeFolderPopup`
 - `_on_scan_complete(files)`: Slot connected to `FolderScannerThread.scan_complete`
 
 ---
@@ -363,9 +351,7 @@ Each module has a single, well-defined responsibility:
 #### `folder_popup.py`
 **Responsibility:** All popup widgets shown when a folder icon is opened.  
 **Key Classes:**
-- `FolderPopup(QWidget)`: Grid popup for named folders (app tiles)
 - `HomeFolderPopup(QWidget)`: Grid/list/fan popup for filesystem folders (file tiles)
-- `AppTile`: Single app tile used inside `FolderPopup`
 - `_ArcFanWidget`: Arc-fan layout for `HomeFolderPopup` fan view
 - `_FileTile` / `_FileRow`: File tiles for grid and list views
 - `_LabelPill` / `_IconWidget` / `_OpenFinderBtn`: Accessory widgets
@@ -515,8 +501,6 @@ class AppEntry:
     window_ids: list[int] = field(default_factory=list)  # X11 window IDs
     badge_count: int = 0        # Notification badge (0 = hidden)
     progress: float = -1.0      # Progress bar: 0.0-1.0, -1 = hidden
-    is_folder: bool = False     # Is a folder container
-    folder_children: list[str] = field(default_factory=list)  # .desktop paths
     startup_wm_class: str | None = None  # StartupWMClass hint
 ```
 
@@ -666,9 +650,9 @@ Inter-component signals in the actual codebase:
 | **KWinBackend** | `windows_changed(dict)` | DockWindow | `_on_running_apps_changed()` | Same path on KWin-backed sessions |
 | **PreferencesDialog** | `config_changed(DockConfig)` | context menu | `on_config_changed()` | Calls `DockBar.apply_config()` and `DockWindow.position_dock()` |
 | **QFileSystemWatcher** | `fileChanged(str)` | DockWindow | `_on_config_file_changed()` | Debounced live-reload of config.toml |
-| **OverlayPopup** | `closed()` | FolderIcon / HomeDirFolderIcon | popup cleanup lambda | Clears the `popup` reference |
+| **OverlayPopup** | `closed()` | HomeDirFolderIcon | popup cleanup lambda | Clears the `popup` reference |
 | **TrashScannerThread** | `scan_complete(bool)` | TrashIcon | `_on_scan_complete()` | Refresh trash icon state |
-| **FolderScannerThread** | `scan_complete(list)` | FolderIcon | `_on_scan_complete()` | Refresh folder fan/grid items |
+| **FolderScannerThread** | `scan_complete(list)` | HomeDirFolderIcon | `_on_scan_complete()` | Refresh folder fan/grid items |
 
 **Note:** Icon interactions (launch, hover zoom, pin/unpin, drag reorder) do not
 use Qt signals. `AppIcon` calls its parent `DockBar` directly
@@ -784,12 +768,6 @@ def get_stylesheet(config: DockConfig) -> str:
         margin: 8px 4px;
     }}
     
-    QWidget#FolderPopup {{
-        background-color: rgba(30, 30, 46, 240);
-        border-radius: 12px;
-        border: 1px solid rgba(255, 255, 255, 50);
-        padding: 12px;
-    }}
     """
 ```
 

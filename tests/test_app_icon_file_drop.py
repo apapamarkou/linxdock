@@ -42,7 +42,6 @@ def _make_app_entry(desktop_path: str = "/apps/test.desktop") -> AppEntry:
     entry.icon_name = "application-x-executable"
     entry.exec_cmd = "testapp %F"
     entry.is_running = False
-    entry.is_folder = False
     entry.is_pinned = True
     entry.window_ids = []
     entry.badge_count = 0

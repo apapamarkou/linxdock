@@ -130,9 +130,6 @@ class AppIcon(QWidget):
         """Launch the application, optionally with files."""
         from .desktop_entry import launch_desktop_file
 
-        if self.app_entry.is_folder:
-            logger.warning("Cannot launch folder directly")
-            return
 
         logger.info(f"Launching {self.app_entry.name}")
 

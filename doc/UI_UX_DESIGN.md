@@ -165,27 +165,6 @@ Right-click on app icon shows context menu with:
 Right-click on empty area shows dock management menu
 ```
 
-### Folder Popup (Opened)
-
-```
-        📁  ← Folder icon in dock
-        Dev
-        
-            ╔══════════════════════════════╗
-            ║  🟢   🔴   🟣   🟡          ║  ← Row 1
-            ║  VS   Git  Pst  Term        ║
-            ║                              ║
-            ║  🔵   🟠   ⚪   ⚪          ║  ← Row 2
-            ║  Doc  Gik  SQL  Mongo       ║
-            ╚══════════════════════════════╝
-              ↑
-              Grid of app icons (3-4 columns)
-              Click to launch, closes popup
-
-Popup appears above (bottom dock) or beside (left/right dock) the folder icon
-Rounded corners, semi-transparent background
-```
-
 ### Preferences Dialog (Tabbed)
 
 ```
@@ -352,19 +331,6 @@ QApplication
     │       │
     │       ├── SeparatorWidget (before trash)
     │       │
-    │       ├── FolderIcon (QWidget, subclass of AppIcon)
-    │       │   │   - Object name: "FolderIcon"
-    │       │   │   - Icon: "folder" or first child's icon
-    │       │   │
-    │       │   └── FolderPopup (QWidget, created on-demand)
-    │       │       - Object name: "FolderPopup"
-    │       │       - Window flags: Popup
-    │       │       - Attributes: WA_TranslucentBackground
-    │       │       - Positioned above/beside folder icon
-    │       │       │
-    │       │       └── QGridLayout
-    │       │           └── AppIcon* (folder contents, 3-4 columns)
-    │       │
     │       ├── QSpacerItem (stretch, pushes trash to end)
     │       │
     │       └── TrashIcon (QWidget)
@@ -508,14 +474,6 @@ QFrame#Separator[orientation="horizontal"] {
     max-height: 1px;
     min-height: 1px;
     margin: 4px 8px;
-}
-
-/* Folder Popup */
-QWidget#FolderPopup {
-    background-color: rgba(30, 30, 46, 240);
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 50);
-    padding: 12px;
 }
 
 /* Window Preview Tooltip */

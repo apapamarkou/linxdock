@@ -529,7 +529,6 @@ def test_slot_width_calculation(dock_bar):
     """Test _slot_width calculates correct width for icons."""
     mock_icon = Mock()
     mock_icon.app = Mock()
-    mock_icon.app.is_folder = False
 
     # Normal icon: returns _base (icon_size)
     width = dock_bar._slot_width(mock_icon)

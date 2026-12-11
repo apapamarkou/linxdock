@@ -209,7 +209,7 @@ def spawn_dialog(
     """Run a dialog in a child process with a clean (non-layer-shell) env.
 
     Args:
-        dialog: 'properties' | 'appchooser' | 'foldername' | 'preferences'
+        dialog: 'properties' | 'appchooser' | 'preferences'
         args: extra argv for the dialog
         on_result: callback(result) with the JSON 'result' value (may be None)
         on_finished: callback(exit_code) always invoked at the end

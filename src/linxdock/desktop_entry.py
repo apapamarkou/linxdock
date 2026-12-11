@@ -30,8 +30,6 @@ class AppEntry:
     window_titles: dict[str, str] = field(default_factory=dict)  # window_id -> title
     badge_count: int = 0
     progress: float = -1.0
-    is_folder: bool = False
-    folder_children: list[str] = field(default_factory=list)
     startup_wm_class: str | None = None
 
 

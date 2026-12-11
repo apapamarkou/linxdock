@@ -38,10 +38,6 @@ icon_spacing = 6             # 0-20 pixels
 [pinned]
 apps = []                    # list of absolute .desktop file paths
 
-[pinned.folders]
-# Folder name = list of .desktop paths
-# Example:
-# "Development" = ["/usr/share/applications/code.desktop"]
 
 [behavior]
 click_to_minimize = true     # boolean: click running app to minimize
@@ -83,9 +79,6 @@ class AppEntry:
     badge_count: int = 0        # Notification badge (0 = hidden)
     progress: float = -1.0      # Progress bar: 0.0-1.0, -1 = hidden
     
-    # Folder support
-    is_folder: bool = False     # Is this a folder container
-    folder_children: list[str] = field(default_factory=list)  # .desktop paths in folder
 ```
 
 ### DockConfig Dataclass
@@ -136,7 +129,6 @@ class DockConfig:
     
     # Pinned apps
     pinned_apps: list[str] = field(default_factory=list)
-    pinned_folders: dict[str, list[str]] = field(default_factory=dict)
 ```
 
 ### WindowInfo Dataclass
@@ -590,105 +582,6 @@ class AppIcon(QWidget):
 
 **Implementation Notes:**
 See PREFERENCES_SPEC.md for complete implementation.
-
----
-
-### Feature 7: Folder Support
-
-**User Story:** As a user, I can group related applications in folders to save dock space.
-
-**Acceptance Criteria:**
-1. Folder appears as single icon in dock
-2. Click folder opens popup grid (3-4 columns)
-3. Popup shows folder contents as app icons
-4. Click app in folder launches it and closes popup
-5. Folders defined in config.toml under [pinned.folders]
-6. Folder icon: generic "folder" or first app's icon (configurable)
-
-**Edge Cases:**
-- Empty folder → show placeholder "Drag apps here"
-- Folder with 1 app → show normally (no minimum)
-- Folder with 50 apps → scrollable popup (max visible: 20)
-- Drag app from folder to dock → removes from folder
-- Drag app to trash inside folder popup → unpins from folder
-- Click outside popup → closes popup
-- Folder name conflict → append number (e.g., "Games 2")
-
-**Data Structure:** `config.pinned_folders: dict[str, list[str]]`
-
-**PyQt6 Classes:**
-- `QWidget` (FolderIcon, FolderPopup)
-- `QGridLayout` (app grid)
-- `QScrollArea` (if many apps)
-- `Qt.WindowType.Popup` (popup window type)
-
-**Implementation Notes:**
-```python
-class FolderIcon(QWidget):
-    def __init__(self, name: str, children: list[str], config: DockConfig):
-        super().__init__()
-        self.name = name
-        self.children = children  # list of .desktop paths
-        self.config = config
-        self.popup = None
-        
-        self.icon_button = QPushButton()
-        self.icon_button.setIcon(QIcon.fromTheme("folder"))
-        self.icon_button.clicked.connect(self.toggle_popup)
-    
-    def toggle_popup(self):
-        if self.popup and self.popup.isVisible():
-            self.popup.close()
-        else:
-            self.show_popup()
-    
-    def show_popup(self):
-        # Parse children .desktop files
-        apps = [parse_desktop_file(path) for path in self.children]
-        apps = [app for app in apps if app]  # Filter None
-        
-        # Create popup
-        self.popup = FolderPopup(self, apps, self.config)
-        
-        # Position above/beside icon
-        icon_rect = self.geometry()
-        popup_x = icon_rect.x()
-        popup_y = icon_rect.y() - self.popup.height() - 10
-        
-        # Adjust if off-screen
-        screen = self.screen().geometry()
-        if popup_y < 0:
-            popup_y = icon_rect.bottom() + 10  # Below instead
-        
-        self.popup.move(self.mapToGlobal(QPoint(popup_x, popup_y)))
-        self.popup.show()
-
-class FolderPopup(QWidget):
-    def __init__(self, parent, apps: list[AppEntry], config: DockConfig):
-        super().__init__(parent, Qt.WindowType.Popup)
-        self.apps = apps
-        self.config = config
-        
-        layout = QGridLayout(self)
-        layout.setSpacing(8)
-        
-        # Add app icons in grid (4 columns)
-        for i, app in enumerate(apps):
-            icon = AppIcon(app, config)
-            icon.clicked.connect(self.close)  # Close on launch
-            row = i // 4
-            col = i % 4
-            layout.addWidget(icon, row, col)
-        
-        self.setStyleSheet("""
-            QWidget {
-                background-color: rgba(30, 30, 46, 240);
-                border-radius: 12px;
-                border: 1px solid rgba(255, 255, 255, 50);
-                padding: 12px;
-            }
-        """)
-```
 
 ---
 
