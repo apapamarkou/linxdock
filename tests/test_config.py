@@ -401,10 +401,16 @@ def test_pinned_home_folders_filters_invalid_items(tmp_path):
     assert config.pinned_home_folders == ["/home/x"]
 
 
-def test_position_validation_message_contains_top():
+def test_position_validation_message_contains_top(caplog):
     """Invalid position message lists 'top, bottom, left or right'."""
+    import logging
+
     config = DockConfig(position="invalid")
-    validated = validate_config(config)
+    with caplog.at_level(logging.WARNING, logger="linxdock.config"):
+        validated = validate_config(config)
     assert validated.position == "bottom"
-    # Check the error message was logged by looking at the validation logic
-    # The error message in validate_config should contain "top, bottom, left or right"
+    logged = " ".join(r.message for r in caplog.records)
+    assert "top" in logged
+    assert "bottom" in logged
+    assert "left" in logged
+    assert "right" in logged
