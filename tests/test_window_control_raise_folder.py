@@ -10,6 +10,7 @@ Covers:
 
 import sys
 from types import SimpleNamespace
+import pytest
 from unittest.mock import MagicMock, patch
 
 
@@ -18,6 +19,14 @@ import linxdock.window_control as wc
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _default_fm():
+    with patch.object(
+        wc, "default_file_manager_desktop_id", return_value="org.kde.dolphin"
+    ):
+        yield
 
 
 def _make_backend(raise_result=True):
@@ -42,7 +51,9 @@ def test_raise_found_calls_backend_with_folder_name(tmp_path):
         result = wc.raise_window_for_folder(folder)
 
     assert result is True
-    backend.raise_window_for_folder.assert_called_once_with("Documents")
+    backend.raise_window_for_folder.assert_called_once_with(
+        "Documents", "org.kde.dolphin"
+    )
 
 
 def test_raise_no_window_returns_false(tmp_path):
@@ -68,7 +79,9 @@ def test_raise_minimized_window_restored(tmp_path):
         result = wc.raise_window_for_folder(folder)
 
     assert result is True
-    backend.raise_window_for_folder.assert_called_once_with("Downloads")
+    backend.raise_window_for_folder.assert_called_once_with(
+        "Downloads", "org.kde.dolphin"
+    )
 
 
 def test_backend_attribute_error_returns_false(tmp_path):
@@ -128,6 +141,8 @@ def _make_xlib_window(wid, title, hidden=False, NET_WM_STATE_HIDDEN_atom=99):
             return prop
         if atom == 11:
             return None
+        if atom == 102:  # WM_CLASS
+            return SimpleNamespace(value=b"dolphin\x00dolphin\x00")
         if atom == 98:  # _NET_WM_STATE
             if hidden:
                 return SimpleNamespace(value=[NET_WM_STATE_HIDDEN_atom])
@@ -160,6 +175,7 @@ def _build_xlib_mock(windows_dict, folder_name_to_match):
         "_NET_WM_STATE_HIDDEN": 99,
         "_NET_ACTIVE_WINDOW": 100,
         "WM_CHANGE_STATE": 101,
+        "WM_CLASS": 102,
     }
 
     display.intern_atom.side_effect = lambda name: atoms.get(name, 0)
@@ -259,3 +275,68 @@ def test_x11_minimized_window_sends_unminimize(tmp_path):
     assert result is True
     # Two send_event calls: one for unminimize, one for activate
     assert root.send_event.call_count == 2
+
+
+def test_no_default_file_manager_returns_false(tmp_path):
+    backend = _make_backend(raise_result=True)
+    with (
+        patch.object(wc, "default_file_manager_desktop_id", return_value=""),
+        patch.object(wc, "window_backend", backend),
+    ):
+        assert wc.raise_window_for_folder(tmp_path) is False
+    backend.raise_window_for_folder.assert_not_called()
+
+
+def test_x11_class_mismatch_not_raised(tmp_path):
+    windows = {1001: ("Projects - Firefox", False)}
+    xlib_mock, display, root = _build_xlib_mock(windows, "Projects")
+    with (
+        patch.object(
+            wc, "default_file_manager_desktop_id", return_value="org.gnome.Nautilus"
+        ),
+        patch.object(wc, "window_backend", None),
+        patch.object(wc, "HAS_XLIB", True),
+        patch.object(wc, "Xlib", xlib_mock),
+    ):
+        assert wc.raise_window_for_folder(tmp_path / "Projects") is False
+
+
+# ---------------------------------------------------------------------------
+# folder_popup._open_path fallback to file_manager.open_uri
+# ---------------------------------------------------------------------------
+
+
+def test_open_path_falls_back_to_open_uri_when_no_match(tmp_path):
+    from linxdock import file_manager
+    from linxdock.folder_popup import _open_path
+
+    with (
+        patch.object(wc, "raise_window_for_folder", return_value=False),
+        patch.object(file_manager, "open_uri", return_value=True) as open_uri,
+    ):
+        _open_path(str(tmp_path))
+    open_uri.assert_called_once_with(tmp_path.resolve().as_uri())
+
+
+def test_open_path_falls_back_to_open_uri_when_raise_raises(tmp_path):
+    from linxdock import file_manager
+    from linxdock.folder_popup import _open_path
+
+    with (
+        patch.object(wc, "raise_window_for_folder", side_effect=RuntimeError("boom")),
+        patch.object(file_manager, "open_uri", return_value=True) as open_uri,
+    ):
+        _open_path(str(tmp_path))
+    open_uri.assert_called_once_with(tmp_path.resolve().as_uri())
+
+
+def test_open_path_skips_open_uri_when_raised(tmp_path):
+    from linxdock import file_manager
+    from linxdock.folder_popup import _open_path
+
+    with (
+        patch.object(wc, "raise_window_for_folder", return_value=True),
+        patch.object(file_manager, "open_uri") as open_uri,
+    ):
+        _open_path(str(tmp_path))
+    open_uri.assert_not_called()

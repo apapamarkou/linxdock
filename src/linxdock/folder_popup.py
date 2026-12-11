@@ -206,10 +206,11 @@ def _open_path(path: str):
 
     For directories, tries to raise an existing file manager window showing
     the folder first (via window_control.raise_window_for_folder).  Falls
-    back to xdg-open if no matching window is found or the raise fails.
+    back to file_manager.open_uri if no matching window is found.
     """
-    import subprocess
     from pathlib import Path as _Path
+
+    from linxdock import file_manager
 
     if _Path(path).is_dir():
         try:
@@ -221,11 +222,9 @@ def _open_path(path: str):
         except Exception as exc:
             logger.debug("raise_window_for_folder error for %s: %s", path, exc)
 
-    try:
-        subprocess.Popen(["xdg-open", path])
-        logger.debug("xdg-open %s", path)
-    except OSError as exc:
-        logger.warning("xdg-open failed for %s: %s", path, exc)
+    uri = _Path(path).resolve().as_uri()
+    if not file_manager.open_uri(uri):
+        logger.warning("open_uri failed for %s", uri)
 
 
 # ---- Open-folder arrow tile ------------------------------------------------

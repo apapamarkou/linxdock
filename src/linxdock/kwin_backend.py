@@ -196,11 +196,17 @@ _CLOSE_TMPL = """\
 _RAISE_FOLDER_TMPL = """\
 (function() {{
   var folderName = {folder_name};
+  var desktopId = {desktop_id}.toLowerCase().replace(/\\.desktop$/, "");
+  var shortId = desktopId.split(".").pop();
   var wins = workspace.windowList();
   var found = false;
   for (var i = 0; i < wins.length; i++) {{
     var w = wins[i];
-    if (w.caption && w.caption.indexOf(folderName) !== -1) {{
+    var dfn = (w.desktopFileName || "").toLowerCase().replace(/\\.desktop$/, "");
+    var rc = (w.resourceClass || "").toString().toLowerCase();
+    var isFm = desktopId !== "" &&
+      ((dfn !== "" && dfn === desktopId) || rc === desktopId || rc === shortId);
+    if (isFm && w.caption && w.caption.indexOf(folderName) !== -1) {{
       print("linxdock: raise_folder found " + w.caption);
       if (w.minimized) w.minimized = false;
       try {{
@@ -423,8 +429,12 @@ class KWinBackend(QObject):
         """Close window_id (KWin internalId string)."""
         return self._run_window_script(_CLOSE_TMPL, window_id)
 
-    def raise_window_for_folder(self, folder_name: str) -> bool:
-        """Find a File Manager window whose caption contains folder_name, raise it.
+    def raise_window_for_folder(self, folder_name: str, desktop_id: str = "") -> bool:
+        """Find a file manager window (by desktop id / class) showing folder_name.
+
+        Only windows whose desktopFileName equals desktop_id (ignoring
+        ``.desktop``) or whose resourceClass matches, and whose caption
+        contains folder_name, are raised.
 
         Returns True if a matching window was found and activated.
         Uses a one-shot KWin script; the result is best-effort (fire and
@@ -438,6 +448,7 @@ class KWinBackend(QObject):
             token = f"{self.instance_id}:{gen}"
             script = _RAISE_FOLDER_TMPL.format(
                 folder_name=json.dumps(folder_name),
+                desktop_id=json.dumps(desktop_id or ""),
                 token=json.dumps(token),
             )
             script = self._tag_script(script)

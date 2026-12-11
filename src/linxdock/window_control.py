@@ -205,6 +205,29 @@ def is_window_active(window_id) -> bool:
     return active is not None and str(active) == str(window_id)
 
 
+def default_file_manager_desktop_id() -> str:
+    """Desktop id (without ``.desktop``) of the inode/directory handler, or ''."""
+    try:
+        from gi.repository import Gio
+
+        app = Gio.AppInfo.get_default_for_type("inode/directory", False)
+        app_id = app.get_id() if app is not None else None
+    except Exception as e:
+        logger.debug(f"default_file_manager_desktop_id failed: {e}")
+        return ""
+    if not app_id:
+        return ""
+    return app_id[: -len(".desktop")] if app_id.endswith(".desktop") else app_id
+
+
+def _x11_class_matches(raw, desktop_id: str) -> bool:
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode("latin-1", errors="replace")
+    classes = {c.lower() for c in str(raw).split("\0") if c}
+    wanted = desktop_id.lower()
+    return wanted in classes or wanted.rsplit(".", 1)[-1] in classes
+
+
 def raise_window_for_folder(path) -> bool:
     """Restore and raise an existing file manager window showing *path*.
 
@@ -218,10 +241,14 @@ def raise_window_for_folder(path) -> bool:
     from pathlib import Path as _Path
 
     folder_name = _Path(path).name or str(path)
+    desktop_id = default_file_manager_desktop_id()
+    if not desktop_id:
+        logger.debug("raise_window_for_folder: no default file manager id")
+        return False
 
     if window_backend is not None:
         try:
-            return bool(window_backend.raise_window_for_folder(folder_name))
+            return bool(window_backend.raise_window_for_folder(folder_name, desktop_id))
         except (AttributeError, RuntimeError) as e:
             logger.error(f"window_backend.raise_window_for_folder failed: {e}")
             return False
@@ -245,6 +272,7 @@ def raise_window_for_folder(path) -> bool:
         NET_WM_STATE = display.intern_atom("_NET_WM_STATE")
         NET_WM_STATE_HIDDEN = display.intern_atom("_NET_WM_STATE_HIDDEN")
         NET_ACTIVE_WINDOW = display.intern_atom("_NET_ACTIVE_WINDOW")
+        WM_CLASS = display.intern_atom("WM_CLASS")
 
         folder_lower = folder_name.lower()
         matched_wid = None
@@ -252,6 +280,13 @@ def raise_window_for_folder(path) -> bool:
         for wid in prop.value:
             try:
                 win = display.create_resource_object("window", int(wid))
+                cls_prop = win.get_full_property(WM_CLASS, Xlib.X.AnyPropertyType)
+                if not (
+                    cls_prop
+                    and cls_prop.value
+                    and _x11_class_matches(cls_prop.value, desktop_id)
+                ):
+                    continue
                 # Try _NET_WM_NAME (UTF-8) first, fall back to WM_NAME
                 title_prop = win.get_full_property(NET_WM_NAME, Xlib.X.AnyPropertyType)
                 if title_prop and title_prop.value:

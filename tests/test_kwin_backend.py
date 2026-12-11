@@ -782,6 +782,57 @@ def test_activate_window_returns_false_when_load_fails(tmp_path, monkeypatch):
     b._run_script.assert_not_called()
 
 
+def _raise_folder_script(tmp_path, monkeypatch, folder, desktop_id, instance_id):
+    b, _bus = _make_backend(tmp_path, monkeypatch, instance_id=instance_id)
+    b._remove_file = Mock()
+    b._unload_script = Mock()
+    b._load_script = Mock(return_value=12)
+    b._run_script = Mock()
+    b._write_tmp = Mock(return_value=str(tmp_path / "o_winctl.js"))
+    assert b.raise_window_for_folder(folder, desktop_id) is True
+    b._run_script.assert_called_once_with(12)
+    return b._write_tmp.call_args[0][0]
+
+
+def test_raise_window_for_folder_script_filter_and_actions(tmp_path, monkeypatch):
+    """Script embeds desktop id, folder caption filter, unminimize, desktop move, activeWindow."""
+    import json as json_mod
+
+    content = _raise_folder_script(
+        tmp_path, monkeypatch, "Documents", "org.kde.dolphin", "rf0001"
+    )
+    assert json_mod.dumps("Documents") in content
+    assert json_mod.dumps("org.kde.dolphin") in content
+    assert "desktopFileName" in content
+    assert "resourceClass" in content
+    assert "caption.indexOf(folderName)" in content
+    assert "w.minimized = false" in content
+    assert "w.desktops = [workspace.currentDesktop]" in content
+    assert "workspace.activeWindow = w" in content
+
+
+def test_raise_window_for_folder_empty_desktop_id_matches_nothing(
+    tmp_path, monkeypatch
+):
+    """An empty desktop id is embedded and the script guards on desktopId !== ''."""
+    import json as json_mod
+
+    content = _raise_folder_script(tmp_path, monkeypatch, "Docs", "", "rf0002")
+    assert f"var desktopId = {json_mod.dumps('')}" in content
+    assert 'desktopId !== ""' in content
+
+
+def test_raise_window_for_folder_returns_false_when_load_fails(tmp_path, monkeypatch):
+    b, _bus = _make_backend(tmp_path, monkeypatch, instance_id="rf0003")
+    b._write_tmp = Mock(return_value=str(tmp_path / "o_winctl.js"))
+    b._remove_file = Mock()
+    b._unload_script = Mock()
+    b._load_script = Mock(return_value=-1)
+    b._run_script = Mock()
+    assert b.raise_window_for_folder("Docs", "org.kde.dolphin") is False
+    b._run_script.assert_not_called()
+
+
 # --- test_script_lifecycle (task 4.2.4, expanded) --------------------- #
 
 
