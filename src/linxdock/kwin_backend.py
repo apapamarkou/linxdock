@@ -191,6 +191,18 @@ _CLOSE_TMPL = """\
 }})();
 """
 
+# Cursor-query template: reports the global pointer position (Wayland clients
+# cannot read it themselves while the pointer is outside their surfaces).
+_CURSOR_TMPL = """\
+(function() {{
+  var p = workspace.cursorPos;
+  callDBus("io.github.linxdock.kwin", "/kwin",
+           "io.github.linxdock.KWin", "CursorPos",
+           {token} + "|" + Math.round(p.x) + "|" + Math.round(p.y));
+  callDBus("io.github.linxdock.kwin", "/kwin",
+           "io.github.linxdock.KWin", "OneShotDone", {token});
+}})();
+"""
 # Raise-folder template: finds a File Manager window whose caption contains
 # the folder name, unminimizes and activates it, returns "found" or "notfound".
 _RAISE_FOLDER_TMPL = """\
@@ -269,6 +281,14 @@ class _KWinDBusObject(QObject):
 
     windows_changed = pyqtSignal(str)  # raw JSON string
     oneshot_done = pyqtSignal(str)  # one-shot completion token
+    cursor_pos = pyqtSignal(str)  # "<token>|<x>|<y>"
+
+    @pyqtSlot(str)
+    def CursorPos(self, payload: str):
+        try:
+            self.cursor_pos.emit(payload)
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"CursorPos slot error: {e}")
 
     @pyqtSlot(str)
     def WindowsChanged(self, json_str: str):
@@ -304,6 +324,9 @@ class KWinBackend(QObject):
         self._dbus_obj = _KWinDBusObject()
         self._dbus_obj.windows_changed.connect(self._on_raw)
         self._dbus_obj.oneshot_done.connect(self._on_oneshot_done)
+        self._dbus_obj.cursor_pos.connect(self._on_cursor_pos)
+        # gen -> callback(x, y) awaiting a cursor-position reply
+        self._cursor_callbacks: dict = {}
         self._monitor_tmp: str | None = None
         # File of the most recent one-shot control script. KWin reads the
         # script file ASYNCHRONOUSLY after run(), so it must outlive run().
@@ -476,6 +499,31 @@ class KWinBackend(QObject):
     def get_active_window(self):
         """Return the internalId of the active window, or None."""
         return self._active_window
+
+    def query_cursor_pos(self, callback) -> bool:
+        """Ask KWin for the global cursor position; calls callback(x, y)."""
+        gen = self._oneshot_gen + 1
+        self._cursor_callbacks[gen] = callback
+        if not self._run_window_script(_CURSOR_TMPL, ""):
+            self._cursor_callbacks.pop(gen, None)
+            return False
+        # Drop the callback if KWin never answers.
+        QTimer.singleShot(1000, lambda: self._cursor_callbacks.pop(gen, None))
+        return True
+
+    def _on_cursor_pos(self, payload: str):
+        token, _, rest = payload.partition("|")
+        instance, _, gen_str = token.rpartition(":")
+        if instance != self.instance_id or not gen_str.isdigit():
+            return
+        callback = self._cursor_callbacks.pop(int(gen_str), None)
+        if callback is None:
+            return
+        try:
+            x_str, y_str = rest.split("|")
+            callback(int(x_str), int(y_str))
+        except ValueError:
+            logger.warning(f"CursorPos: bad payload {payload!r}")
 
     def _run_window_script(self, template: str, window_id, timestamp=None) -> bool:
         """Load, run and clean up a one-shot window-control script.

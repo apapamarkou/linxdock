@@ -9,6 +9,7 @@ from PyQt6.QtGui import QColor, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 from .config import DockConfig
+from .sound import play_sound
 from .trash_scanner_thread import TrashScannerThread
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ class TrashIcon(QWidget):
                 self._empty_trash_proc = None
                 if success:
                     logger.info("Trash emptied successfully (via dialog_runner)")
+                    play_sound("empty-trash.mp3")
                     self.update_icon()
 
             # Keep a reference so the QProcess isn't garbage-collected before
@@ -144,6 +146,7 @@ class TrashIcon(QWidget):
             )
             if result.returncode == 0:
                 logger.info("Trash emptied via gio")
+                play_sound("empty-trash.mp3")
                 self.update_icon()
                 return
             logger.warning(
@@ -174,6 +177,7 @@ class TrashIcon(QWidget):
             logger.error("Empty trash completed with %d error(s)", len(errors))
         else:
             logger.info("Trash emptied via manual fallback")
+            play_sound("empty-trash.mp3")
         self.update_icon()
 
     def dragEnterEvent(self, event):

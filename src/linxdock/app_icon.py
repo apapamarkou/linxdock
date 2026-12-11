@@ -397,8 +397,7 @@ class AppIcon(QWidget):
     def _handle_drag_outside_dock(self):
         """Called when a pinned icon was dragged and released outside the dock.
 
-        If the app is running: silently unpin (the icon stays as a running dot).
-        If the app is not running: play a macOS-style poof animation, then unpin.
+        Plays the macOS-style poof cloud at the drop point, then unpins.
         """
         dock = self._dock_bar()
         if dock is None:
@@ -409,30 +408,10 @@ class AppIcon(QWidget):
             f"(running={self.app_entry.is_running})"
         )
 
-        if self.app_entry.is_running:
-            # App is open — just unpin silently; the running icon remains.
-            dock.unpin_app(self.app_entry.desktop_path)
-        else:
-            # App is closed — show fog poof then unpin.
-            self._play_poof(dock)
+        from .poof_overlay import play_poof_at_cursor
 
-    def _play_poof(self, dock):
-        """Start the poof animation; unpin when it finishes."""
-        from .animations import create_poof_animation
-
-        desktop_path = self.app_entry.desktop_path  # capture before widget is rebuilt
-
-        anim = create_poof_animation(self)
-
-        def _on_finished():
-            self._poof_progress = 0.0
-            self.poof_animation = None
-            dock.unpin_app(desktop_path)
-
-        anim.finished.connect(_on_finished)
-        self.poof_animation = anim
-        anim.start()
-        logger.info(f"Poof animation started for {self.app_entry.name}")
+        play_poof_at_cursor(self.config.icon_size * 2, self.screen())
+        dock.unpin_app(self.app_entry.desktop_path)
 
     def mouseReleaseEvent(self, event):
         """Fallback handler — primary click handling is done in DockBar.mouseReleaseEvent."""
