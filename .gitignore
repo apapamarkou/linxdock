@@ -42,6 +42,7 @@ dmypy.json
 
 
 Archive.zip
+coverage.xml
 
 # Packaging output
 packaging/output/
