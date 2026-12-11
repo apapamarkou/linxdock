@@ -217,14 +217,12 @@ def test_drag_leave_clears_hover(trash_icon):
 # dropEvent -> move-to-trash path
 # ------------------------------------------------------------------ #
 
-# Helper: suppress the confirmation dialog and delegate to file_ops.move_to_trash.
+# Helper: silence the failure dialog and delegate to file_ops.move_to_trash.
 # The implementation uses QFile.moveToTrash via file_ops; tests use real tmp files
-# so QFile.moveToTrash succeeds.  confirm_move is patched to avoid a blocking dialog
-# (DockConfig.confirm_trash_drop defaults to True).
+# so QFile.moveToTrash succeeds.
 
 
 def _patch_confirm(monkeypatch, answer=True):
-    monkeypatch.setattr("linxdock.file_ops.confirm_move", lambda *a, **k: answer)
     # Silence the failure-report dialog so tests with nonexistent paths don't block.
     monkeypatch.setattr(
         "linxdock.trash_icon.TrashIcon._report_trash_failures",
@@ -341,7 +339,7 @@ def test_drop_clears_hover_state_even_when_ignored(trash_icon, monkeypatch):
 
 
 # ------------------------------------------------------------------ #
-# Confirmation flow tests (Req 9.1 – 9.4)
+# Drop flow without confirmation (Req 7.1)
 # ------------------------------------------------------------------ #
 
 
@@ -360,39 +358,12 @@ def _make_drop_event(paths):
     return ev
 
 
-def _trash_icon_with_confirm(qapp_session, home, fake_scanner, confirm: bool):
-    cfg = DockConfig(icon_size=48, confirm_trash_drop=confirm)
-    icon = TrashIcon(cfg)
-    return icon
-
-
-@pytest.fixture
-def trash_icon_confirm_on(qapp_session, home, fake_scanner):
-    icon = _trash_icon_with_confirm(qapp_session, home, fake_scanner, confirm=True)
-    yield icon
-    icon.close()
-    icon.deleteLater()
-
-
-@pytest.fixture
-def trash_icon_confirm_off(qapp_session, home, fake_scanner):
-    icon = _trash_icon_with_confirm(qapp_session, home, fake_scanner, confirm=False)
-    yield icon
-    icon.close()
-    icon.deleteLater()
-
-
-def test_drop_with_confirmation_enabled_and_confirmed_trashes_files(
-    trash_icon_confirm_on, tmp_path, monkeypatch
-):
-    """Req 9.1, 9.2: confirm dialog shown; on OK the files are trashed."""
+def test_drop_trashes_without_dialog(trash_icon, tmp_path, monkeypatch):
+    """Req 7.1: dropped files are trashed immediately with no dialog."""
     f = tmp_path / "file.txt"
     f.write_text("hello")
-
     from linxdock.file_ops import Result
 
-    # Patch at the module level so the local import in move_files_to_trash picks it up.
-    monkeypatch.setattr("linxdock.file_ops.confirm_move", lambda *a, **k: True)
     moved = []
     monkeypatch.setattr(
         "linxdock.file_ops.move_to_trash",
@@ -400,67 +371,8 @@ def test_drop_with_confirmation_enabled_and_confirmed_trashes_files(
             1
         ],
     )
-
     emitted = []
-    trash_icon_confirm_on.files_trashed.connect(lambda p: emitted.append(p))
-
-    trash_icon_confirm_on.dropEvent(_make_drop_event([f]))
-
+    trash_icon.files_trashed.connect(lambda p: emitted.append(p))
+    trash_icon.dropEvent(_make_drop_event([f]))
     assert Path(f) in moved
-    assert emitted == [[str(f)]]
-
-
-def test_drop_with_confirmation_enabled_and_cancelled_leaves_files(
-    trash_icon_confirm_on, tmp_path, monkeypatch
-):
-    """Req 9.1, 9.3: confirm dialog shown; on Cancel nothing is trashed."""
-    f = tmp_path / "file.txt"
-    f.write_text("hello")
-
-    monkeypatch.setattr("linxdock.file_ops.confirm_move", lambda *a, **k: False)
-    move_called = []
-    monkeypatch.setattr(
-        "linxdock.file_ops.move_to_trash",
-        lambda paths: move_called.extend(paths) or [],
-    )
-
-    emitted = []
-    trash_icon_confirm_on.files_trashed.connect(lambda p: emitted.append(p))
-
-    trash_icon_confirm_on.dropEvent(_make_drop_event([f]))
-
-    assert move_called == []
-    assert emitted == []
-    assert f.exists()
-
-
-def test_drop_with_confirmation_disabled_trashes_without_dialog(
-    trash_icon_confirm_off, tmp_path, monkeypatch
-):
-    """Req 9.4: when confirm_trash_drop is False, move without asking."""
-    f = tmp_path / "file.txt"
-    f.write_text("hello")
-
-    from linxdock.file_ops import Result
-
-    confirm_called = []
-    monkeypatch.setattr(
-        "linxdock.file_ops.confirm_move",
-        lambda *a, **k: confirm_called.append(True) or True,
-    )
-    moved = []
-    monkeypatch.setattr(
-        "linxdock.file_ops.move_to_trash",
-        lambda paths: (moved.extend(paths), [Result(path=p, ok=True) for p in paths])[
-            1
-        ],
-    )
-
-    emitted = []
-    trash_icon_confirm_off.files_trashed.connect(lambda p: emitted.append(p))
-
-    trash_icon_confirm_off.dropEvent(_make_drop_event([f]))
-
-    assert confirm_called == []  # dialog never shown
-    assert Path(f) in moved  # but file was trashed
     assert emitted == [[str(f)]]

@@ -333,41 +333,17 @@ def test_unknown_keys_ignored_with_warning(tmp_path, caplog):
     assert any("another_unknown" in msg for msg in warned_keys)
 
 
-# --- Requirement 9.5: confirm_trash_drop ---
+# --- Requirement 7.2/7.3: legacy confirm_trash_drop key ---
 
 
-def test_confirm_trash_drop_defaults_to_true():
-    """confirm_trash_drop defaults to True."""
-    config = DockConfig()
-    assert config.confirm_trash_drop is True
+def test_confirm_trash_drop_removed_from_dockconfig():
+    assert not hasattr(DockConfig(), "confirm_trash_drop")
 
 
-def test_confirm_trash_drop_accepts_false():
-    """Explicit False value passes validation unchanged."""
-    config = DockConfig(confirm_trash_drop=False)
-    validated = validate_config(config)
-    assert validated.confirm_trash_drop is False
-
-
-def test_confirm_trash_drop_coerces_non_bool_to_true(caplog):
-    """Non-bool values are coerced to True and a warning is logged."""
-    import logging
-
-    for bad_value in ("yes", 1, 0, None, [], {}):
-        config = DockConfig(confirm_trash_drop=bad_value)
-        with caplog.at_level(logging.WARNING, logger="linxdock.config"):
-            validated = validate_config(config)
-        assert (
-            validated.confirm_trash_drop is True
-        ), f"confirm_trash_drop failed for {bad_value!r}"
-        assert any("confirm_trash_drop" in r.message for r in caplog.records)
-        caplog.clear()
-
-
-def test_confirm_trash_drop_round_trip(tmp_path):
-    """confirm_trash_drop survives a save/load cycle."""
-    config = DockConfig(confirm_trash_drop=False)
+def test_load_config_ignores_legacy_confirm_trash_drop(tmp_path):
+    """A config with the removed confirm_trash_drop key loads; key is ignored."""
     path = tmp_path / "config.toml"
-    assert save_config(config, path)
+    path.write_text("icon_size = 48\nconfirm_trash_drop = false\n")
     loaded = load_config(path)
-    assert loaded.confirm_trash_drop is False
+    assert loaded.icon_size == 48
+    assert not hasattr(loaded, "confirm_trash_drop")

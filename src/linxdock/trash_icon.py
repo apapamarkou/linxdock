@@ -237,26 +237,16 @@ class TrashIcon(QWidget):
         self.update()
 
     def move_files_to_trash(self, paths: list[Path | str]):
-        """Move *paths* to trash, showing a confirmation dialog when configured.
+        """Move *paths* to trash immediately, without confirmation.
 
-        Implements Req 9.1–9.4:
-        - If ``config.confirm_trash_drop`` is True, show a Move_Confirmation
-          dialog naming the items (Req 9.1).
-        - On confirm, move items to trash (Req 9.2).
-        - On cancel, leave items unchanged (Req 9.3).
-        - If ``config.confirm_trash_drop`` is False, move without asking (Req 9.4).
+        Failures are reported via ``_report_trash_failures``.
 
         Only local file/directory paths are accepted; non-local URIs should be
         filtered before calling this method.
         """
-        from .file_ops import confirm_move, move_to_trash
+        from .file_ops import move_to_trash
 
         path_objs = [Path(p) for p in paths]
-
-        if self.config.confirm_trash_drop:
-            if not confirm_move(self.window(), path_objs, "Trash"):
-                logger.debug("move_files_to_trash: user cancelled")
-                return
 
         results = move_to_trash(path_objs)
 

@@ -199,14 +199,13 @@ def _gio_result(returncode=0, stderr=""):
 
 
 def _patch_file_ops(monkeypatch, results_by_path):
-    """Patch confirm_move + move_to_trash + _report_trash_failures.
+    """Patch move_to_trash + _report_trash_failures.
 
     *results_by_path* maps path string -> ok bool.
     """
     from linxdock.file_ops import Result
     from pathlib import Path
 
-    monkeypatch.setattr("linxdock.file_ops.confirm_move", lambda *a, **k: True)
     monkeypatch.setattr(
         "linxdock.trash_icon.TrashIcon._report_trash_failures",
         lambda self, failures: None,
@@ -458,3 +457,17 @@ def _drop_event(urls=None):
     )
     ev._mime_ref = mime
     return ev
+
+
+def test_move_files_to_trash_never_shows_dialog(trash_icon, monkeypatch):
+    """Req 7.1: no QMessageBox is created or executed on a successful trash."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    _patch_file_ops(monkeypatch, {"/tmp/a.txt": True})
+
+    def boom(*a, **k):
+        raise AssertionError("dialog shown")
+
+    monkeypatch.setattr(QMessageBox, "exec", boom)
+    monkeypatch.setattr(QMessageBox, "show", boom)
+    trash_icon.move_files_to_trash(["/tmp/a.txt"])

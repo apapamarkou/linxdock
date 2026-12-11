@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PyQt6.QtCore import QFile
-from PyQt6.QtWidgets import QMessageBox, QWidget
 
 logger = logging.getLogger(__name__)
 
@@ -91,20 +90,3 @@ def move_into(paths: list[Path], target_dir: Path) -> list[Result]:
             results.append(Result(path=path, ok=False, error=str(exc)))
 
     return results
-
-
-def confirm_move(parent: QWidget | None, paths: list[Path], target_label: str) -> bool:
-    """Show a confirmation dialog listing *paths* and the *target_label*.
-
-    Returns True when the user confirms, False on cancel.
-    """
-    names = "\n".join(f"  • {p.name}" for p in paths)
-    msg = QMessageBox(parent)
-    msg.setWindowTitle("Confirm Move")
-    msg.setText(f"Move the following item(s) to {target_label}?")
-    msg.setDetailedText(names)
-    msg.setStandardButtons(
-        QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
-    )
-    msg.setDefaultButton(QMessageBox.StandardButton.Ok)
-    return msg.exec() == QMessageBox.StandardButton.Ok
