@@ -1,0 +1,39 @@
+#!/usr/bin/make -f
+
+export DH_VERBOSE = 1
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	# Wheel is pre-built and mounted at /wheels by the build script
+
+override_dh_auto_test:
+	# Tests run separately in CI pre-flight — skip during packaging
+
+override_dh_auto_install:
+	pip3 install --no-deps --break-system-packages \
+		--root=debian/linxdock --prefix=/usr \
+		/wheels/linxdock-*.whl
+	# Move any misplaced local/ files to the correct usr/ location
+	if [ -d debian/linxdock/usr/local ]; then \
+		cp -a debian/linxdock/usr/local/. debian/linxdock/usr/ && \
+		rm -rf debian/linxdock/usr/local; \
+	fi
+	# Debian only puts /usr/lib/python3/dist-packages on sys.path
+	for d in debian/linxdock/usr/lib/python3.*/dist-packages; do \
+		[ -d "$$d" ] || continue; \
+		mkdir -p debian/linxdock/usr/lib/python3/dist-packages && \
+		cp -a "$$d"/. debian/linxdock/usr/lib/python3/dist-packages/ && \
+		rm -rf "$$(dirname "$$d")"; \
+	done
+	install -Dm644 packaging/specs/linxdock.desktop \
+		debian/linxdock/usr/share/applications/linxdock.desktop
+	install -Dm644 packaging/specs/linxdock-preferences.desktop \
+		debian/linxdock/usr/share/applications/linxdock-preferences.desktop
+	install -Dm644 src/linxdock/icons/linxdock.svg \
+		debian/linxdock/usr/share/icons/hicolor/scalable/apps/linxdock.svg
+	install -Dm644 src/linxdock/icons/linxdock-preferences.svg \
+		debian/linxdock/usr/share/icons/hicolor/scalable/apps/linxdock-preferences.svg
+
+override_dh_usrlocal:

@@ -63,6 +63,9 @@ exclude_lines = [
     "if __name__ == .__main__.:",
 ]
 
+[tool.black]
+target-version = ["py311", "py312", "py313"]
+
 [tool.ruff]
 line-length = 120
 

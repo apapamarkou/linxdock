@@ -42,3 +42,6 @@ dmypy.json
 
 
 Archive.zip
+
+# Packaging output
+packaging/output/

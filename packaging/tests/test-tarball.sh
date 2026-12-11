@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Test the binary tarball installer on a given distro image.
+# Usage: test-tarball.sh <tarball> <image> [label]
+set -euo pipefail
+
+TARBALL="${1:-}"
+IMAGE="${2:-}"
+LABEL="${3:-$IMAGE}"
+
+[[ -f "$TARBALL" ]] || { echo "✗ Tarball not found: $TARBALL"; exit 1; }
+command -v docker >/dev/null 2>&1 || { echo "⚠ docker not found — skipping"; exit 2; }
+
+TARBALL_NAME="$(basename "$TARBALL")"
+echo "→ Testing $TARBALL_NAME installer on $LABEL"
+echo "→ Pulling Docker image: $IMAGE"
+docker pull "$IMAGE"
+
+# Write inner script to a temp file to avoid heredoc escaping issues
+INNER="$(mktemp)"
+cat > "$INNER" << 'INNEREOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Install only pip (base images may lack it); the installer handles the rest
+if command -v dnf &>/dev/null; then
+    dnf install -y python3-pip 2>&1 | tail -3
+elif command -v zypper &>/dev/null; then
+    zypper --no-refresh install -y python3-pip 2>&1 | tail -3
+elif command -v apt-get &>/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y python3-pip 2>&1 | tail -3
+elif command -v pacman &>/dev/null; then
+    pacman -Syu --noconfirm python-pip 2>&1 | tail -3
+fi
+# Extract tarball
+mkdir -p /tmp/linxdock-test
+tar -xzf /tmp/linxdock.tar.gz -C /tmp/linxdock-test --strip-components=1
+
+# Run installer non-interactively
+cd /tmp/linxdock-test
+bash install --non-interactive --break-system-packages
+
+# Verify
+echo "→ Verifying installation"
+python3 -c "import linxdock; print('linxdock import OK')"
+test -f "$HOME/.local/share/applications/linxdock.desktop" && echo "linxdock desktop file OK"
+test -f "$HOME/.local/share/applications/linxdock-preferences.desktop" && echo "linxdock-preferences desktop file OK"
+test -f "$HOME/.local/share/icons/hicolor/scalable/apps/linxdock.svg" && echo "linxdock icon OK"
+test -f "$HOME/.local/share/icons/hicolor/scalable/apps/linxdock-preferences.svg" && echo "linxdock-preferences icon OK"
+echo "All checks passed"
+INNEREOF
+
+docker run --rm \
+    -v "$(realpath "$TARBALL"):/tmp/linxdock.tar.gz:ro,z" \
+    -v "$INNER:/build-inner.sh:ro,z" \
+    "$IMAGE" \
+    bash /build-inner.sh
+
+rm -f "$INNER"
+echo "✓ $TARBALL_NAME on $LABEL — OK"

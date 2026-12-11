@@ -1,0 +1,17 @@
+Source: linxdock
+Section: utils
+Priority: optional
+Maintainer: Andrianos Papamarkou <papamarkoua@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/apapamarkou/linxdock
+Rules-Requires-Root: no
+
+Package: linxdock
+Architecture: all
+Depends: ${misc:Depends}, python3 (>= 3.11), python3-pyqt6 (>= 6.4), python3-pyqt6.qtsvg, python3-xdg (>= 0.28), python3-xlib (>= 0.33), libgtk-3-bin
+Description: macOS-style dock panel for Linux
+ LinxDock is a macOS-style dock panel for Linux supporting both
+ X11 and Wayland. It provides a dock bar with application icons,
+ drag-and-drop reordering, zoom animations, folder icons, trash icon,
+ context menus, and a settings panel.

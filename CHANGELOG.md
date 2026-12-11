@@ -7,6 +7,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.3.0] — Unreleased
+
+### Added
+
+- **Standalone preferences app** — `linxdock-preferences` runs as a separate process with single-instance enforcement (raises the existing window if already open). Settings apply immediately via a 150 ms debounce save; the dock reloads via file-watcher without restarting.
+- **Folder popup improvements** — subdirectories are listed before files; full-name tooltips appear on truncated entries; "Open in file manager" raises an existing file manager window rather than opening a new one; grid spacing increased for readability.
+- **File drops on the Trash icon** — dragging files onto the Trash moves them to `~/.local/share/Trash`. An optional confirmation dialog is controlled by `confirm_trash_drop` (default `true`).
+- **File drops on Folder icons** — dragging files onto a pinned folder moves them into that folder with no-overwrite protection. An optional confirmation dialog is controlled by `confirm_folder_drop` (default `true`).
+- **File drops on App icons** — dragging files onto an application icon launches the app with the dropped file paths as arguments, correctly expanding `.desktop` `%f`/`%u`/`%F`/`%U` field codes.
+- **Folder drag-reorder** — pinned folders can be reordered by drag-and-drop using the `application/x-linxdock-folder` MIME type; order is persisted to config.
+- **SVG icons** — `linxdock.svg` and `linxdock-preferences.svg` added to `src/linxdock/icons/`; both are installed to the hicolor icon theme.
+- **Desktop files** — `linxdock.desktop` and `linxdock-preferences.desktop` register both apps in the system application menu.
+- **Packaging scripts** — `make packages` builds `.deb`, Fedora/openSUSE `.rpm`, Arch `PKGBUILD`, AppImage, and source tarball. `make package` runs an interactive format selector. `make test-packages` validates built packages.
+- **Confirmation config keys** — `confirm_trash_drop` and `confirm_folder_drop` added to `DockConfig` with validation.
+
+### Fixed
+
+- **Zoom reset on window appearance** — hover zoom state is now preserved when a launched app's window appears or running-app state changes (`_refresh_zoom` replaces `_reset_scales`).
+- **Zoom during launch bounce** — the bounce animation no longer resets zoom; the bounce stops only when the window is ready.
+- **Drag-drop slot clamping** — pinned-app drop slots are clamped to the Pinned Zone boundaries; dragging outside the zone no longer creates out-of-bounds insertions.
+- **Trash delete visual** — the trash "delete" highlight is shown only when the cursor is directly over the Trash icon, not during all drags.
+- **Context menu position** — the empty-area context menu now opens at the cursor position and is clamped to the screen edge.
+
+### Changed
+
+- **Config migration removed** — legacy keys `zoom_scale` and `auto_hide_enabled` are no longer migrated; unknown keys are silently ignored and logged.
+- **Preferences UI** — OK / Apply / Cancel buttons removed; the dialog saves on every change.
+
+---
+
 ## [0.2.0] — Unreleased
 
 ### Fixed

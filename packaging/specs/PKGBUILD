@@ -1,0 +1,62 @@
+# Maintainer: Andrianos Papamarkou <papamarkoua@gmail.com>
+pkgname=linxdock
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A macOS-style dock panel for Linux (X11 + Wayland)"
+arch=('any')
+url="https://github.com/apapamarkou/linxdock"
+license=('GPL-3.0-or-later')
+depends=('python>=3.11' 'python-pyqt6' 'python-pyqt6-qt6' 'python-pyxdg' 'python-xlib' 'python-tomli-w' 'gtk3')
+makedepends=('python-pip' 'python-hatchling')
+source=("https://github.com/apapamarkou/linxdock/archive/refs/tags/v${pkgver}.tar.gz")
+# Regenerate with updpkgsums or from a tagged commit before publishing to AUR.
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/linxdock-$pkgver"
+    python -m hatchling build
+}
+
+package() {
+    cd "$srcdir/linxdock-$pkgver"
+
+    # Manual wheel installation (avoids pip XML bug in Python 3.14)
+    local wheel="$(ls dist/linxdock-*.whl)"
+    local pyver="$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+    local sitelib="$pkgdir/usr/lib/python$pyver/site-packages"
+
+    python -m zipfile -e "$wheel" "$pkgdir/tmp"
+    mkdir -p "$sitelib"
+    cp -r "$pkgdir/tmp/linxdock" "$sitelib/"
+    cp -r "$pkgdir/tmp/linxdock-"*".dist-info" "$sitelib/"
+    rm -rf "$pkgdir/tmp"
+
+    # Create entry points
+    mkdir -p "$pkgdir/usr/bin"
+    cat > "$pkgdir/usr/bin/linxdock" << 'ENTRY'
+#!/usr/bin/python
+import sys
+from linxdock.main import main
+sys.exit(main())
+ENTRY
+    chmod +x "$pkgdir/usr/bin/linxdock"
+
+    cat > "$pkgdir/usr/bin/linxdock-preferences" << 'ENTRY'
+#!/usr/bin/python
+import sys
+from linxdock.preferences_main import main
+sys.exit(main())
+ENTRY
+    chmod +x "$pkgdir/usr/bin/linxdock-preferences"
+
+    install -Dm644 src/linxdock/icons/linxdock.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/linxdock.svg"
+    install -Dm644 src/linxdock/icons/linxdock-preferences.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/linxdock-preferences.svg"
+    install -Dm644 packaging/specs/linxdock.desktop \
+        "$pkgdir/usr/share/applications/linxdock.desktop"
+    install -Dm644 packaging/specs/linxdock-preferences.desktop \
+        "$pkgdir/usr/share/applications/linxdock-preferences.desktop"
+    install -Dm644 LICENSE \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

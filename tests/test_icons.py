@@ -1,4 +1,5 @@
 """Well-formedness tests for bundled SVG icons."""
+
 import xml.etree.ElementTree as ET
 from pathlib import Path
 

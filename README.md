@@ -16,19 +16,68 @@ A macOS-style dock panel for Linux.
 - **Wayland & X11** - Native support for both display servers
 - **Themeable** - Respects system icon themes
 
-## Quick Start
+## Installation
+
+### From a distro package (recommended)
+
+Pre-built packages are available for most distributions. Download from the [releases page](https://github.com/apapamarkou/linxdock/releases) and install with your package manager:
+
+| Format | Install command |
+|--------|----------------|
+| Debian / Ubuntu (`.deb`) | `sudo apt install ./linxdock_*.deb` |
+| Fedora (`.rpm`) | `sudo dnf install ./linxdock-*.rpm` |
+| openSUSE (`.rpm`) | `sudo zypper install ./linxdock-*.rpm` |
+| Arch Linux | `makepkg -si` (use the `PKGBUILD` from `packaging/specs/`) |
+| AppImage | `chmod +x linxdock-*.AppImage && ./linxdock-*.AppImage` |
+
+### User-local install from source
 
 ```bash
-# Clone the repository
 git clone https://github.com/apapamarkou/linxdock.git
 cd linxdock
-
-# Run the dock
-make run
-
-# Or directly
-python -m src.linxdock.main
+make install      # installs into ~/.local/
 ```
+
+This copies the Python package, registers the `linxdock` and `linxdock-preferences` console scripts, installs the SVG icons, and registers both `.desktop` files so the apps appear in your launcher. Run `make uninstall` to reverse it, or `make wipe` to also remove configuration and state files.
+
+### Run from source (no install)
+
+```bash
+make run
+```
+
+## Packaging
+
+Build all supported package formats at once:
+
+```bash
+make packages
+```
+
+Build a single format interactively:
+
+```bash
+make package
+```
+
+Or specify the format directly:
+
+```bash
+bash packaging/scripts/packages.sh --format deb      # Debian/Ubuntu .deb
+bash packaging/scripts/packages.sh --format rpm      # Fedora .rpm
+bash packaging/scripts/packages.sh --format opensuse # openSUSE .rpm
+bash packaging/scripts/packages.sh --format arch     # Arch PKGBUILD
+bash packaging/scripts/packages.sh --format appimage # AppImage
+bash packaging/scripts/packages.sh --format tarball  # source tarball
+```
+
+Built packages land in `packaging/output/`. Run `make test-packages` (or `make test-package` for one format) to validate them. See [`packaging/scripts/`](packaging/scripts/) for the individual build scripts and [`packaging/specs/`](packaging/specs/) for the format-specific spec files.
+
+### linxdock-preferences
+
+`linxdock-preferences` is a standalone preferences app that ships alongside the dock. It is installed and packaged automatically with linxdock. Changes apply immediately — there is no OK/Apply/Cancel; the dock picks them up via file-watcher without restarting. You can launch it from your application menu or from the dock's right-click menu.
+
+---
 
 Repository: <https://github.com/apapamarkou/linxdock>
 Issue tracker: <https://github.com/apapamarkou/linxdock/issues>
