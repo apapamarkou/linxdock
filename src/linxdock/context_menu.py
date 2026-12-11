@@ -532,9 +532,7 @@ def create_dock_context_menu(dock_bar, parent, click_pos=None) -> "QMenu | None"
     from .layer_shell import layer_shell_active
 
     def _prefs():
-        from PyQt6.QtCore import QProcess
-
-        QProcess.startDetached("linxdock-preferences", [])
+        open_preferences_dialog(dock_bar, parent)
 
     def _add_app():
         _add_application(parent)

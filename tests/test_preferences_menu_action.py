@@ -1,4 +1,4 @@
-"""Test that the dock Preferences menu action calls QProcess.startDetached."""
+"""Test that the dock Preferences menu action opens via open_preferences_dialog."""
 
 from unittest.mock import MagicMock, patch
 
@@ -61,48 +61,84 @@ def _capture_prefs_callback_layer_shell(dock_bar, parent):
     return None
 
 
-def test_preferences_action_x11_calls_qprocess_start_detached():
-    """Preferences action (X11 path) calls QProcess.startDetached('linxdock-preferences', [])."""
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_singleton():
+    from linxdock import context_menu as cm
+
+    for a in ("_proc", "_dialog"):
+        if hasattr(cm.open_preferences_dialog, a):
+            delattr(cm.open_preferences_dialog, a)
+    yield
+    for a in ("_proc", "_dialog"):
+        if hasattr(cm.open_preferences_dialog, a):
+            delattr(cm.open_preferences_dialog, a)
+
+
+def test_preferences_action_x11_first_open_then_second_raises_existing():
+    """X11: first open creates one dialog; second open raises it, no duplicate."""
     parent = MagicMock()
-    parent.parent.return_value = None
     dock_bar = _make_dock_bar()
+    cb = _capture_prefs_callback_x11(dock_bar, parent)
+    assert cb is not None, "Preferences action not found in X11 menu"
 
-    prefs_callback = _capture_prefs_callback_x11(dock_bar, parent)
-    assert prefs_callback is not None, "Preferences action not found in X11 menu"
-
-    mock_qprocess = MagicMock()
-    # _prefs does `from PyQt6.QtCore import QProcess` at call time, so inject
-    # the mock into the already-imported PyQt6.QtCore module temporarily.
-    import PyQt6.QtCore as qtcore_mod
-
-    real_qprocess = qtcore_mod.QProcess
-    try:
-        qtcore_mod.QProcess = mock_qprocess
-        prefs_callback()
-    finally:
-        qtcore_mod.QProcess = real_qprocess
-
-    mock_qprocess.startDetached.assert_called_once_with("linxdock-preferences", [])
+    with (
+        patch("linxdock.layer_shell.layer_shell_active", return_value=False),
+        patch("linxdock.preferences.PreferencesDialog") as dlg_cls,
+    ):
+        cb()
+        assert dlg_cls.call_count == 1
+        dlg = dlg_cls.return_value
+        dlg.show.assert_called_once()
+        cb()
+        assert dlg_cls.call_count == 1
+        dlg.raise_.assert_called()
+        dlg.activateWindow.assert_called()
 
 
-def test_preferences_action_layer_shell_calls_qprocess_start_detached():
-    """Preferences action (Wayland/layer-shell path) calls QProcess.startDetached."""
+def test_preferences_action_layer_shell_first_and_second_open():
+    """Layer-shell: first open spawns child; second open does not spawn again."""
     parent = MagicMock()
-    parent.parent.return_value = None
     parent.window.return_value = MagicMock()
     dock_bar = _make_dock_bar()
+    cb = _capture_prefs_callback_layer_shell(dock_bar, parent)
+    assert cb is not None, "Preferences item not found in overlay menu"
 
-    prefs_callback = _capture_prefs_callback_layer_shell(dock_bar, parent)
-    assert prefs_callback is not None, "Preferences item not found in overlay menu"
+    proc = MagicMock()
+    with (
+        patch("linxdock.layer_shell.layer_shell_active", return_value=True),
+        patch("linxdock.dialog_runner.spawn_dialog", return_value=proc) as spawn,
+    ):
+        cb()
+        spawn.assert_called_once_with("preferences")
+        cb()
+        spawn.assert_called_once()
 
-    mock_qprocess = MagicMock()
-    import PyQt6.QtCore as qtcore_mod
 
-    real_qprocess = qtcore_mod.QProcess
-    try:
-        qtcore_mod.QProcess = mock_qprocess
-        prefs_callback()
-    finally:
-        qtcore_mod.QProcess = real_qprocess
+def test_preferences_layer_shell_spawn_failure_allows_retry():
+    """A failed spawn (None) is not cached, so the next open tries again."""
+    from linxdock.context_menu import open_preferences_dialog
 
-    mock_qprocess.startDetached.assert_called_once_with("linxdock-preferences", [])
+    with (
+        patch("linxdock.layer_shell.layer_shell_active", return_value=True),
+        patch("linxdock.dialog_runner.spawn_dialog", return_value=None) as spawn,
+    ):
+        open_preferences_dialog(_make_dock_bar(), MagicMock())
+        open_preferences_dialog(_make_dock_bar(), MagicMock())
+        assert spawn.call_count == 2
+
+
+def test_spawn_dialog_failure_is_logged_and_returns_none():
+    """spawn_dialog logs an error and returns None when the process won't start."""
+    from linxdock import dialog_runner
+
+    with (
+        patch("PyQt6.QtCore.QProcess") as qproc,
+        patch.object(dialog_runner, "logger") as log,
+    ):
+        qproc.return_value.waitForStarted.return_value = False
+        assert dialog_runner.spawn_dialog("preferences") is None
+        log.error.assert_called_once()
+        assert "preferences" in log.error.call_args[0][0]
