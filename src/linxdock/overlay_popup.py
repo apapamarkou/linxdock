@@ -31,6 +31,7 @@ class OverlayPopup(QWidget):
     """Full-screen transparent layer-shell OVERLAY surface hosting one popup widget."""
 
     closed = pyqtSignal()
+    first_painted = pyqtSignal()
 
     def __init__(
         self,
@@ -55,6 +56,10 @@ class OverlayPopup(QWidget):
 
         self._content = content
         self._is_preview = is_preview
+        self._painted = False
+        # Optional callable used for user dismissals (outside click, Esc,
+        # focus loss) so the owner can animate before closing.
+        self.dismiss_handler = None
         content.setParent(self)
 
         screen_size = screen.size()
@@ -137,16 +142,26 @@ class OverlayPopup(QWidget):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(0, 0, 0, 1))
         p.end()
+        if not self._painted:
+            self._painted = True
+            self.first_painted.emit()
+
+    def _dismiss(self):
+        if self.dismiss_handler is not None:
+            handler, self.dismiss_handler = self.dismiss_handler, None
+            handler()
+        else:
+            self.close()
 
     def mousePressEvent(self, event):
         if not self._is_preview and not self._content.geometry().contains(event.pos()):
-            self.close()
+            self._dismiss()
         else:
             super().mousePressEvent(event)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self.close()
+            self._dismiss()
         else:
             super().keyPressEvent(event)
 
@@ -154,13 +169,14 @@ class OverlayPopup(QWidget):
         # Preview popups are display-only overlays — don't dismiss them on focus loss.
         # Non-preview popups (menus, choosers) should close when they lose focus.
         if event.type() == QEvent.Type.WindowDeactivate and not self._is_preview:
-            self.close()
+            self._dismiss()
         super().changeEvent(event)
 
     def close(self):
         global _current_popup
         if _current_popup is self:
             _current_popup = None
+        self.dismiss_handler = None
         try:
             self.closed.emit()
             self._content.deleteLater()

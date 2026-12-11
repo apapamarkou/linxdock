@@ -193,12 +193,17 @@ class HomeDirFolderIcon(QWidget):
             cx = anchor.x() - content._fan_icon_right_offset
             content.move(cx, content.y())
 
-        def _on_closed():
-            self._set_open_state(False)
-            self.popup = None
+        popup = self.popup
 
-        self.popup.closed.connect(_on_closed)
-        _animate_popup_show(content)
+        def _on_closed():
+            # Ignore a stale overlay finishing after a newer popup opened.
+            if self.popup is popup or self.popup is None:
+                self._set_open_state(False)
+                self.popup = None
+
+        popup.closed.connect(_on_closed)
+        popup.dismiss_handler = self.close_popup
+        _animate_popup_show(content, start_signal=popup.first_painted)
         self._set_open_state(True)
         logger.info(
             f"overlay popup: home folder '{self.folder_path}' ({self.view_type})"
@@ -218,6 +223,7 @@ class HomeDirFolderIcon(QWidget):
         py = icon_global.y() - content.height() - 10
         if self.screen() and py < self.screen().geometry().top():
             py = icon_global.y() + self.height() + 10
+            content._drawer_down = True
         content.move(px, py)
         content.show()
         _animate_popup_show(content)
@@ -233,9 +239,13 @@ class HomeDirFolderIcon(QWidget):
         content = getattr(popup_ref, "_content", None) or popup_ref
         self.popup = None
 
+        if hasattr(popup_ref, "dismiss_handler"):
+            popup_ref.dismiss_handler = None
+
         def _do_close():
             _safe_close(popup_ref)
-            self._set_open_state(False)
+            if self.popup is None:
+                self._set_open_state(False)
 
         _animate_popup_hide(content, _do_close)
 

@@ -317,6 +317,7 @@ class DockWindow(QWidget):
         if not self.config.auto_hide:
             return
         if self.layer_shell_active:
+            QApplication.instance().installEventFilter(self)
             self._ls_slide(True)
             return
         panel_h, zoom_overflow, _ = self._dock_sizes()
@@ -347,6 +348,8 @@ class DockWindow(QWidget):
             elif not getattr(self, "_ls_armed", False):
                 self._ls_armed = True
                 QTimer.singleShot(2000, self._ls_initial_hide)
+            if self.layer_shell_active:
+                QApplication.instance().installEventFilter(self)
         else:
             self.auto_hide_state = "visible"
             self._ls_mask_strip = False
@@ -406,6 +409,24 @@ class DockWindow(QWidget):
     def eventFilter(self, obj, event):
         if not self.config.auto_hide:
             return False
+        if self.layer_shell_active:
+            et = event.type()
+            if (
+                et in (QEvent.Type.DragEnter, QEvent.Type.DragMove)
+                and isinstance(obj, QWidget)
+                and obj.window() is self
+            ):
+                self.hide_timer.stop()
+                if self.auto_hide_state == "hidden":
+                    self._ls_slide(False)
+            elif (
+                et in (QEvent.Type.DragLeave, QEvent.Type.Drop)
+                and isinstance(obj, QWidget)
+                and obj.window() is self
+                and self.auto_hide_state == "visible"
+            ):
+                self.hide_timer.start(self.config.auto_hide_delay_ms)
+            return False
         if event.type() == QEvent.Type.MouseMove:
             gp = (
                 event.globalPosition().toPoint()
@@ -438,6 +459,12 @@ class DockWindow(QWidget):
 
     def start_hide(self):
         if self.auto_hide_state == "hidden":
+            return
+        from . import overlay_popup
+
+        if overlay_popup._current_popup is not None:
+            # Context menu / folder view open: keep the dock, retry later.
+            self.hide_timer.start(self.config.auto_hide_delay_ms)
             return
         if self.layer_shell_active:
             if self.config.auto_hide:

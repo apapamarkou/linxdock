@@ -6,7 +6,6 @@ from pathlib import Path
 from PyQt6.QtCore import (
     QEasingCurve,
     QMimeData,
-    QParallelAnimationGroup,
     QPoint,
     QPropertyAnimation,
     QSize,
@@ -14,10 +13,9 @@ from PyQt6.QtCore import (
     QTimer,
     QUrl,
 )
-from PyQt6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen, QRegion
 from PyQt6.QtWidgets import (
     QFileIconProvider,
-    QGraphicsOpacityEffect,
     QGridLayout,
     QLabel,
     QSizePolicy,
@@ -35,9 +33,8 @@ logger = logging.getLogger(__name__)
 # Slide-up / slide-down animations (used by all folder popup views)
 # ---------------------------------------------------------------------------
 
-_POPUP_SHOW_MS = 520  # ms for the open slide-up  (slower "rising" feel)
-_POPUP_HIDE_MS = 420  # ms for the close slide-down (slower "swallowed" feel)
-_POPUP_SLIDE_PX = 40  # px the popup travels during open/close
+_POPUP_SHOW_MS = 380  # ms for the drawer to slide out of the dock
+_POPUP_HIDE_MS = 300  # ms for the drawer to slide back into the dock
 
 _MAX_FILES = 10  # maximum items shown in list popup (+ 1 arrow row = 11 rows total)
 _MAX_FAN_FILES = 9  # maximum items shown in fan stack (+ 1 arrow = 10 rows total)
@@ -45,82 +42,70 @@ _GRID_MAX_COLS = 5  # grid is at most 5 columns
 _GRID_MAX_ROWS = 5  # grid is at most 5 rows (24 items + 1 arrow = 5×5)
 
 
-def _animate_popup_show(widget: QWidget, duration: int = _POPUP_SHOW_MS):
-    """Slide *widget* up _POPUP_SLIDE_PX px and fade in over *duration* ms.
+def _drawer_slide(
+    widget: QWidget, opening: bool, duration: int, down: bool, on_finished=None, start_signal=None
+):
+    """Slide *widget* like a drawer: clipped at its final edge facing the dock."""
+    down = getattr(widget, "_drawer_down", down)
+    old = getattr(widget, "_popup_anim", None)
+    if old is not None:
+        old.stop()
+    if opening:
+        widget._drawer_final = widget.pos()
+    final = getattr(widget, "_drawer_final", None) or widget.pos()
+    h = widget.height()
+    off = QPoint(0, -h if down else h)
+    hidden = final + off
+    w = widget.width()
 
-    Uses OutQuart easing so the popup starts quickly and decelerates into its
-    resting position, giving a natural "rising from the dock" feeling.
-
-    The widget must already be positioned at its final geometry before this
-    is called.  Keeps a reference to the animation group on the widget so it
-    is not garbage-collected before it finishes.
-    """
-    # Opacity effect
-    effect = QGraphicsOpacityEffect(widget)
-    effect.setOpacity(0.0)
-    widget.setGraphicsEffect(effect)
-
-    fade = QPropertyAnimation(effect, b"opacity", widget)
-    fade.setDuration(duration)
-    fade.setStartValue(0.0)
-    fade.setEndValue(1.0)
-    fade.setEasingCurve(QEasingCurve.Type.OutQuart)
-
-    # Position slide (start _POPUP_SLIDE_PX px lower than final position)
-    start_pos = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
-    end_pos = widget.pos()
-
-    slide = QPropertyAnimation(widget, b"pos", widget)
-    slide.setDuration(duration)
-    slide.setStartValue(start_pos)
-    slide.setEndValue(end_pos)
-    slide.setEasingCurve(QEasingCurve.Type.OutQuart)
-
-    group = QParallelAnimationGroup(widget)
-    group.addAnimation(fade)
-    group.addAnimation(slide)
-    # Keep reference alive on the widget
-    widget._popup_anim = group
-    group.start()
-
-
-def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HIDE_MS):
-    """Slide *widget* down _POPUP_SLIDE_PX px and fade out over *duration* ms, then call *on_finished*.
-
-    Uses InQuart easing so the popup accelerates as it falls, giving a natural
-    "swallowed by the dock" feeling.
-
-    Keeps a reference to the animation group on the widget so it is not
-    garbage-collected before it finishes.
-    """
-    # Reuse existing opacity effect if present, otherwise create one
-    effect = widget.graphicsEffect()
-    if not isinstance(effect, QGraphicsOpacityEffect):
-        effect = QGraphicsOpacityEffect(widget)
-        effect.setOpacity(1.0)
-        widget.setGraphicsEffect(effect)
-
-    fade = QPropertyAnimation(effect, b"opacity", widget)
-    fade.setDuration(duration)
-    fade.setStartValue(1.0)
-    fade.setEndValue(0.0)
-    fade.setEasingCurve(QEasingCurve.Type.InQuart)
-
-    end_pos = widget.pos() + QPoint(0, _POPUP_SLIDE_PX)
-    start_pos = widget.pos()
+    def _clip(pos):
+        dy = pos.y() - final.y()
+        visible = h - abs(dy)
+        if visible <= 0:
+            # An empty QRegion would *clear* the mask; keep a 1px stub instead.
+            widget.setMask(QRegion(0, 0, 1, 1))
+        elif down:  # dock edge is the widget's top
+            widget.setMask(QRegion(0, -dy, w, visible))
+        else:  # dock edge is the widget's bottom
+            widget.setMask(QRegion(0, 0, w, visible))
 
     slide = QPropertyAnimation(widget, b"pos", widget)
     slide.setDuration(duration)
-    slide.setStartValue(start_pos)
-    slide.setEndValue(end_pos)
-    slide.setEasingCurve(QEasingCurve.Type.InQuart)
+    slide.setStartValue(hidden if opening else widget.pos())
+    slide.setEndValue(final if opening else hidden)
+    slide.setEasingCurve(
+        QEasingCurve.Type.OutCubic if opening else QEasingCurve.Type.InCubic
+    )
+    slide.valueChanged.connect(_clip)
+    _clip(hidden if opening else widget.pos())
 
-    group = QParallelAnimationGroup(widget)
-    group.addAnimation(fade)
-    group.addAnimation(slide)
-    group.finished.connect(on_finished)
-    widget._popup_anim = group
-    group.start()
+    def _done():
+        if opening:
+            widget.clearMask()
+        if on_finished:
+            on_finished()
+
+    slide.finished.connect(_done)
+    widget._popup_anim = slide
+    if opening:
+        widget.move(hidden)
+        if start_signal is not None:
+            # Wait until the hosting surface is actually on screen.
+            start_signal.connect(slide.start)
+            return
+    slide.start()
+
+
+def _animate_popup_show(
+    widget: QWidget, duration: int = _POPUP_SHOW_MS, down: bool = False, start_signal=None
+):
+    """Open like a drawer: slide out of the dock, clipped at the dock edge."""
+    _drawer_slide(widget, True, duration, down, start_signal=start_signal)
+
+
+def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HIDE_MS, down: bool = False):
+    """Close like a drawer: slide back into the dock, then call *on_finished*."""
+    _drawer_slide(widget, False, duration, down, on_finished)
 
 
 def _drag_file_from_overlay(

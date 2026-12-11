@@ -38,6 +38,43 @@ def _spacing_to_index(icon_spacing: int, icon_size: int) -> int:
     return distances.index(min(distances))
 
 
+def _kwin_keep_above(caption: str) -> None:
+    """Ask KWin (Wayland ignores Qt's stay-on-top hint) to keep the window above."""
+    import os
+    import tempfile
+
+    if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""):
+        return
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusInterface
+
+        script = (
+            "function k(w){if(w.caption===%r)w.keepAbove=true;}"
+            "workspace.windowList().forEach(k);" % caption
+        )
+        fd, path = tempfile.mkstemp(suffix=".js", prefix="linxdock-prefs-")
+        with os.fdopen(fd, "w") as f:
+            f.write(script)
+        iface = QDBusInterface(
+            "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
+            QDBusConnection.sessionBus(),
+        )
+        if not iface.isValid():
+            return
+        plugin = "linxdock-prefs-above"
+        iface.call("unloadScript", plugin)
+        reply = iface.call("loadScript", path, plugin)
+        sid = reply.arguments()[0] if reply.arguments() else -1
+        if isinstance(sid, int) and sid >= 0:
+            QDBusInterface(
+                "org.kde.KWin", f"/Scripting/Script{sid}", "org.kde.kwin.Script",
+                QDBusConnection.sessionBus(),
+            ).call("run")
+        QTimer.singleShot(2000, lambda: os.path.exists(path) and os.remove(path))
+    except Exception:  # best effort
+        pass
+
+
 class PreferencesDialog(QDialog):
     """Preferences dialog with 3 tabs."""
 
@@ -47,6 +84,7 @@ class PreferencesDialog(QDialog):
         super().__init__(parent)
         self.config = config
         self.setWindowTitle("linxdock Preferences")
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setMinimumWidth(500)
 
         self._save_timer = QTimer(self)
@@ -55,6 +93,10 @@ class PreferencesDialog(QDialog):
         self._save_timer.timeout.connect(self._do_save)
 
         self.setup_ui()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(300, lambda: _kwin_keep_above(self.windowTitle()))
 
     def setup_ui(self):
         """Create dialog UI."""
