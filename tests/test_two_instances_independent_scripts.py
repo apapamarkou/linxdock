@@ -114,9 +114,7 @@ def _kwin_scripting_available():
         return False
     iface = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", bus)
     reply = iface.call("isScriptLoaded", "definitely_not_loaded_xyz")
-    return reply.type().name != "ErrorMessage" or "UnknownMethod" not in (
-        reply.errorMessage() or ""
-    )
+    return reply.type().name != "ErrorMessage"
 
 
 def test_two_instances_independent_live(tmp_path, monkeypatch):
@@ -132,6 +130,7 @@ def test_two_instances_independent_live(tmp_path, monkeypatch):
     def is_loaded(plugin):
         be = a if plugin.endswith(a.instance_id) else b
         reply = be._scripting_iface().call("isScriptLoaded", plugin)
+        assert reply.type().name != "ErrorMessage", reply.errorMessage()
         args = reply.arguments()
         return bool(args and args[0])
 
