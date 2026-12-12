@@ -31,7 +31,9 @@ def _layer_shell_plugin_available() -> bool:
     dirs += [d for d in os.environ.get("QT_PLUGIN_PATH", "").split(os.pathsep) if d]
     dirs += QCoreApplication.libraryPaths()
     return any(
-        os.path.exists(os.path.join(d, "wayland-shell-integration", "liblayer-shell.so"))
+        os.path.exists(
+            os.path.join(d, "wayland-shell-integration", "liblayer-shell.so")
+        )
         for d in dirs
     )
 

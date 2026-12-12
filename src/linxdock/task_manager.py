@@ -62,7 +62,7 @@ class TaskManager(QThread):
         try:
             self.display = Xlib.display.Display()
             logger.info("TaskManager started")
-        except (OSError, RuntimeError) as e:
+        except Exception as e:  # Xlib raises DisplayNameError/ConnectionClosedError
             logger.error(f"Failed to connect to X display: {e}")
             return
 
