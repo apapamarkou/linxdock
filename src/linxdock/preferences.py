@@ -56,7 +56,9 @@ def _kwin_keep_above(caption: str) -> None:
         with os.fdopen(fd, "w") as f:
             f.write(script)
         iface = QDBusInterface(
-            "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
+            "org.kde.KWin",
+            "/Scripting",
+            "org.kde.kwin.Scripting",
             QDBusConnection.sessionBus(),
         )
         if not iface.isValid():
@@ -67,7 +69,9 @@ def _kwin_keep_above(caption: str) -> None:
         sid = reply.arguments()[0] if reply.arguments() else -1
         if isinstance(sid, int) and sid >= 0:
             QDBusInterface(
-                "org.kde.KWin", f"/Scripting/Script{sid}", "org.kde.kwin.Script",
+                "org.kde.KWin",
+                f"/Scripting/Script{sid}",
+                "org.kde.kwin.Script",
                 QDBusConnection.sessionBus(),
             ).call("run")
         QTimer.singleShot(2000, lambda: os.path.exists(path) and os.remove(path))

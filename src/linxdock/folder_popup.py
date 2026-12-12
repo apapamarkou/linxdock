@@ -43,7 +43,12 @@ _GRID_MAX_ROWS = 5  # grid is at most 5 rows (24 items + 1 arrow = 5×5)
 
 
 def _drawer_slide(
-    widget: QWidget, opening: bool, duration: int, down: bool, on_finished=None, start_signal=None
+    widget: QWidget,
+    opening: bool,
+    duration: int,
+    down: bool,
+    on_finished=None,
+    start_signal=None,
 ):
     """Slide *widget* like a drawer: clipped at its final edge facing the dock."""
     down = getattr(widget, "_drawer_down", down)
@@ -97,13 +102,18 @@ def _drawer_slide(
 
 
 def _animate_popup_show(
-    widget: QWidget, duration: int = _POPUP_SHOW_MS, down: bool = False, start_signal=None
+    widget: QWidget,
+    duration: int = _POPUP_SHOW_MS,
+    down: bool = False,
+    start_signal=None,
 ):
     """Open like a drawer: slide out of the dock, clipped at the dock edge."""
     _drawer_slide(widget, True, duration, down, start_signal=start_signal)
 
 
-def _animate_popup_hide(widget: QWidget, on_finished, duration: int = _POPUP_HIDE_MS, down: bool = False):
+def _animate_popup_hide(
+    widget: QWidget, on_finished, duration: int = _POPUP_HIDE_MS, down: bool = False
+):
     """Close like a drawer: slide back into the dock, then call *on_finished*."""
     _drawer_slide(widget, False, duration, down, on_finished)
 

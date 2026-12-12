@@ -80,14 +80,20 @@ class PoofOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._size = float(size)
         self._frame = 0
-        screen = screen or QApplication.screenAt(global_center) or QApplication.primaryScreen()
+        screen = (
+            screen
+            or QApplication.screenAt(global_center)
+            or QApplication.primaryScreen()
+        )
         geo = screen.geometry()
         self._cx = global_center.x() - geo.x()
         self._cy = global_center.y() - geo.y()
         self.setFixedSize(geo.size())
 
         extent = int(size * 1.2)
-        self.setMask(QRegion(QRect(self._cx - extent, self._cy - extent, extent * 2, extent * 2)))
+        self.setMask(
+            QRegion(QRect(self._cx - extent, self._cy - extent, extent * 2, extent * 2))
+        )
 
         self.winId()
         from .layer_shell import apply_overlay

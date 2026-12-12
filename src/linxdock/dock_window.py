@@ -263,7 +263,9 @@ class DockWindow(QWidget):
         )
         pl = self.dock_bar._panel_left(panel_w)
         max_scale = max(scales) if scales else 1.0
-        extra = min(zoom_overflow, int(self.dock_bar._base * max(0.0, max_scale - 1.0)) + 2)
+        extra = min(
+            zoom_overflow, int(self.dock_bar._base * max(0.0, max_scale - 1.0)) + 2
+        )
         top = zoom_overflow - extra
         key = (pl, panel_w, top, win_h)
         if key == getattr(self, "_mask_key", None):

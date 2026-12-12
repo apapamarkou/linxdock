@@ -377,6 +377,7 @@ class HomeDirFolderIcon(QWidget):
 
             play_poof_at_cursor(self.config.icon_size * 2, self.screen())
             dock.remove_home_folder(self.folder_path)
+
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.toggle_popup()

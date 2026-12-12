@@ -11,7 +11,6 @@ from PyQt6.QtGui import QBrush, QColor, QPen, QRadialGradient
 
 from .dock_bar_layout import SeparatorIcon
 
-
 _FOG_PUFFS = 9
 
 
