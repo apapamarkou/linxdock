@@ -104,6 +104,9 @@ class DockBarZoom:
 
         self._place_hit_widgets()
         self.update()
+        win = self.window()
+        if hasattr(win, "update_input_region"):
+            win.update_input_region()
 
         if done:
             self._anim_timer.stop()

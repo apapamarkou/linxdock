@@ -256,25 +256,28 @@ class DockWindow(QWidget):
         screen = self.screen() or QApplication.primaryScreen()
         if not screen:
             return
-        _, _zoom_overflow, win_h = self._dock_sizes()
-        screen_w = screen.geometry().width()
-
+        panel_h, zoom_overflow, win_h = self._dock_sizes()
+        scales = self.dock_bar._scales
         panel_w, _, _gsp, _pgsp, _rsm = self.dock_bar._compute_layout(
-            [1.0] * len(self.dock_bar._icon_slots())
+            list(scales) if scales else [1.0] * len(self.dock_bar._icon_slots())
         )
         pl = self.dock_bar._panel_left(panel_w)
-        zoom_factor = self.config.zoom_factor
-        w = min(int(panel_w * zoom_factor), screen_w)
-        x = max(0, pl + (panel_w - w) // 2)
-        logger.debug(
-            "update_input_region: panel_w=%d pl=%d mask x=%d w=%d win_h=%d",
-            panel_w,
-            pl,
-            x,
-            w,
-            win_h,
-        )
-        self.setMask(QRegion(x, 0, w, win_h))
+        max_scale = max(scales) if scales else 1.0
+        extra = min(zoom_overflow, int(self.dock_bar._base * max(0.0, max_scale - 1.0)) + 2)
+        top = zoom_overflow - extra
+        key = (pl, panel_w, top, win_h)
+        if key == getattr(self, "_mask_key", None):
+            return
+        prev = getattr(self, "_mask_key", None)
+        self._mask_key = key
+        if prev is not None and (
+            pl > prev[0] or pl + panel_w < prev[0] + prev[1] or top > prev[2]
+        ):
+            # Shrinking: the mask also clips painting, so repaint unmasked
+            # first to clear pixels left outside the new region.
+            self.clearMask()
+            self.repaint()
+        self.setMask(QRegion(pl, top, panel_w, win_h - top))
 
     def _set_strut(self, panel_h: int, geo):
         """Reserve panel_h pixels at screen bottom via _NET_WM_STRUT_PARTIAL."""
