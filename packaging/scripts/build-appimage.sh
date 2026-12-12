@@ -172,6 +172,20 @@ find \$APPDIR/opt/python3.11/lib/python3.11/site-packages/PyQt6 -name '*.so*' | 
     done
 done
 
+# Bundle LayerShellQt (Qt6) so the dock can reserve screen space on Wayland (best effort)
+apt-get install -y -qq layer-shell-qt liblayershellqtinterface6 2>/dev/null \\
+    || apt-get install -y -qq layer-shell-qt 2>/dev/null || true
+LS_IFACE=\$(find /usr/lib /usr/lib/x86_64-linux-gnu -name 'libLayerShellQtInterface.so.6*' 2>/dev/null | head -1 || true)
+LS_PLUGIN=\$(find /usr/lib /usr/lib/x86_64-linux-gnu -path '*wayland-shell-integration/liblayer-shell.so' 2>/dev/null | head -1 || true)
+if [ -n "\$LS_IFACE" ] && [ -n "\$LS_PLUGIN" ]; then
+    cp -L "\$LS_IFACE" \$APPDIR/usr/lib/libLayerShellQtInterface.so.6
+    PLUGDIR=\$APPDIR/opt/python3.11/lib/python3.11/site-packages/PyQt6/Qt6/plugins/wayland-shell-integration
+    mkdir -p "\$PLUGDIR"
+    cp -L "\$LS_PLUGIN" "\$PLUGDIR/liblayer-shell.so"
+    echo "  bundled LayerShellQt"
+else
+    echo "  ⚠ LayerShellQt (Qt6) not available in builder; dock will run as a normal Wayland window"
+fi
 # Verify libxcb-cursor was actually bundled (hard requirement for Qt6 >= 6.5)
 if [ ! -f \$APPDIR/usr/lib/libxcb-cursor.so.0 ]; then
     echo "✗ libxcb-cursor.so.0 was not found and could not be bundled" >&2

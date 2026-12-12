@@ -90,6 +90,12 @@ def _log_fallback(reason: str, details: list[str]):
     logger.warning("\n".join(lines))
 
 
+def disable():
+    """Disable LayerShellQt use (Qt has no layer-shell shell integration loaded)."""
+    global _lib_rejected
+    _lib_rejected = True
+
+
 def _get_lib():
     global _lib, _lib_soname, _lib_rejected
     if _lib is None and not _lib_rejected:

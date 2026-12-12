@@ -28,6 +28,7 @@ Thumbs.db
 .kilo/
 .kiro/
 .directory
+.agents
 
 # Testing
 .coverage

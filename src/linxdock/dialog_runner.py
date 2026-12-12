@@ -198,6 +198,9 @@ def spawn_dialog(
     env = QProcessEnvironment.systemEnvironment()
     env.remove("QT_WAYLAND_SHELL_INTEGRATION")  # child must be a normal window
     env.remove("QT_QPA_PLATFORM")
+    bundled_ld = env.value("LINXDOCK_BUNDLED_LD_LIBRARY_PATH")
+    if bundled_ld:
+        env.insert("LD_LIBRARY_PATH", bundled_ld)
     proc.setProcessEnvironment(env)
 
     if pkg and pkg.split(".")[0] == "src":

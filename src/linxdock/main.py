@@ -23,6 +23,37 @@ def setup_logging():
     )
 
 
+def _layer_shell_plugin_available() -> bool:
+    """True if Qt can find liblayer-shell.so in its plugin search paths."""
+    from PyQt6.QtCore import QCoreApplication, QLibraryInfo
+
+    dirs = [QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath)]
+    dirs += [d for d in os.environ.get("QT_PLUGIN_PATH", "").split(os.pathsep) if d]
+    dirs += QCoreApplication.libraryPaths()
+    return any(
+        os.path.exists(os.path.join(d, "wayland-shell-integration", "liblayer-shell.so"))
+        for d in dirs
+    )
+
+
+def _sanitize_child_env():
+    """Stop AppImage library paths leaking into launched apps (e.g. Dolphin)."""
+    appdir = os.environ.get("APPDIR")
+    if not appdir:
+        return
+    ld = os.environ.get("LD_LIBRARY_PATH", "")
+    os.environ["LINXDOCK_BUNDLED_LD_LIBRARY_PATH"] = ld
+    kept = [d for d in ld.split(os.pathsep) if d and not d.startswith(appdir)]
+    if kept:
+        os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(kept)
+    else:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    for var in ("PYTHONHOME", "PYTHONPATH", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH"):
+        v = os.environ.get(var, "")
+        if v and appdir in v:
+            os.environ.pop(var, None)
+
+
 def main():
     """Main entry point."""
     setup_logging()
@@ -60,7 +91,15 @@ def main():
                 "running as normal window"
             )
         else:
-            os.environ.setdefault("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")
+            if _layer_shell_plugin_available():
+                os.environ.setdefault("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")
+            else:
+                logger.warning(
+                    "Qt layer-shell plugin not found; running as normal Wayland window"
+                )
+                from . import layer_shell
+
+                layer_shell.disable()
 
     # Load configuration
     config = load_config()
@@ -79,6 +118,13 @@ def main():
         logger.error("This usually means no display server is available.")
         sys.exit(1)
 
+    _sanitize_child_env()
+    try:
+        import faulthandler
+
+        faulthandler.enable()
+    except Exception:
+        pass
     app.setApplicationName("linxdock")
     app.setOrganizationName("linxdock")
 
