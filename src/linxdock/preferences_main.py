@@ -4,6 +4,7 @@ import logging
 import sys
 
 from PyQt6.QtCore import QByteArray
+from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication
 
@@ -42,7 +43,14 @@ def main() -> None:
 
     app = QApplication(sys.argv)
     app.setApplicationName("linxdock-preferences")
+    app.setDesktopFileName("linxdock-preferences")
+    app.setWindowIcon(QIcon.fromTheme("linxdock-preferences"))
     app.setOrganizationName("linxdock")
+    sys.exit(run(app))
+
+
+def run(app: QApplication) -> int:
+    """Run Preferences as a single instance; raise the existing one if any."""
     # Prevent the app from quitting when the dialog is closed while the server
     # is still listening for raise requests.
     app.setQuitOnLastWindowClosed(False)
@@ -51,7 +59,7 @@ def main() -> None:
     # and exit.
     if _try_raise_existing():
         logger.info("Preferences window already open; raised existing instance.")
-        sys.exit(0)
+        return 0
 
     # First instance: start the local server before showing the window.
     server = QLocalServer()
@@ -85,7 +93,7 @@ def main() -> None:
     dialog.finished.connect(_on_finished)
     dialog.show()
 
-    sys.exit(app.exec())
+    return app.exec()
 
 
 if __name__ == "__main__":
