@@ -233,6 +233,10 @@ def validate_config(config: DockConfig) -> DockConfig:
     if config.position not in ("bottom", "left", "right", "top"):
         errors.append("position: invalid, must be top, bottom, left or right")
         config.position = "bottom"
+    elif config.position in ("left", "right"):
+        # Vertical docks are not rendered yet; fall back to bottom.
+        errors.append(f"position: {config.position} not supported yet, using bottom")
+        config.position = "bottom"
 
     config.icon_size = int(_clamp(config.icon_size, 32, 128, 48, "icon_size", errors))
     config.auto_hide_delay_ms = int(

@@ -9,11 +9,11 @@ A macOS-style dock panel for Linux.
 - **Application Launcher** - Pin favorite apps and launch them with a click
 - **Window Management** - Shows running apps with dot indicators
 - **Desktop Actions** - Quick access to app actions (New Window, Private Mode, etc.) via context menus
-- **Window Previews** - Hover over icons to see window thumbnails
+- **Window Previews** - Hover over icons to see window thumbnails (X11 only)
 - **Multi-Window Support** - Right-click to select specific windows when an app has multiple
 - **Zoom Animation** - Icons smoothly zoom on hover (configurable)
 - **Auto-hide** - Optionally hide the dock when not in use
-- **Wayland & X11** - Native support for both display servers
+- **Wayland & X11** - Runs on both; on Wayland, running-app tracking currently works on KDE Plasma 6 only
 - **Themeable** - Respects system icon themes
 
 ## Installation
@@ -46,36 +46,9 @@ This copies the Python package, registers the `linxdock` and `linxdock-preferenc
 make run
 ```
 
-## Packaging
+## Preferences
 
-Build all supported package formats at once:
-
-```bash
-make packages
-```
-
-Build a single format interactively:
-
-```bash
-make package
-```
-
-Or specify the format directly:
-
-```bash
-bash packaging/scripts/packages.sh --format deb      # Debian/Ubuntu .deb
-bash packaging/scripts/packages.sh --format rpm      # Fedora .rpm
-bash packaging/scripts/packages.sh --format opensuse # openSUSE .rpm
-bash packaging/scripts/packages.sh --format arch     # Arch PKGBUILD
-bash packaging/scripts/packages.sh --format appimage # AppImage
-bash packaging/scripts/packages.sh --format tarball  # source tarball
-```
-
-Built packages land in `packaging/output/`. Run `make test-packages` (or `make test-package` for one format) to validate them. See [`packaging/scripts/`](packaging/scripts/) for the individual build scripts and [`packaging/specs/`](packaging/specs/) for the format-specific spec files.
-
-### linxdock-preferences
-
-`linxdock-preferences` is a standalone preferences app that ships alongside the dock. It is installed and packaged automatically with linxdock. Changes apply immediately — there is no OK/Apply/Cancel; the dock picks them up via file-watcher without restarting. You can launch it from your application menu or from the dock's right-click menu.
+`linxdock-preferences` is a standalone preferences app that ships alongside the dock. It is installed and packaged automatically with linxdock. Changes apply immediately — there is no OK/Apply/Cancel; the dock picks them up via file-watcher without restarting. You can launch it from your application menu or from the dock's right-click menu. Use it to change the dock's position, icon size, zoom, auto-hide and appearance.
 
 ---
 
@@ -85,7 +58,7 @@ Issue tracker: <https://github.com/apapamarkou/linxdock/issues>
 ## Documentation
 
 - [Architecture overview](doc/ARCHITECTURE.md) — module map, component hierarchy, threading model
-- [Preferences reference](doc/PREFERENCES_SPEC.md) — all configuration keys, defaults, and validation rules
+- [Preferences reference](doc/PREFERENCES_SPEC.md) — all settings and defaults
 - [D-Bus API](doc/DBUS_API.md) — programmatic control via D-Bus (badges, pinning, progress)
 - [Desktop Actions](doc/DESKTOP_ACTIONS.md) — right-click quicklist support
 - [Dependencies](doc/DEPENDENCIES.md) — runtime and development dependencies
@@ -105,53 +78,3 @@ Common issues:
 - Python 3.11+
 - PyQt6 (includes QtDBus for D-Bus IPC)
 - X11 or Wayland display server
-
-## Configuration
-
-Configuration file: `~/.config/linxdock/config.toml`
-
-Example configuration:
-
-```toml
-# Dock position: "bottom", "left", or "right"
-position = "bottom"
-
-# Icon size in pixels (32–128)
-icon_size = 48
-
-# Automatically hide the dock when not in use
-auto_hide = false
-auto_hide_delay_ms = 300
-
-# Transparency: 0.0 (invisible) to 1.0 (fully opaque)
-transparency = 0.85
-
-# Hover-zoom effect
-zoom_enabled = true
-zoom_factor = 1.5   # 1.25–1.75
-zoom_range = 3      # number of icons affected (1–5)
-
-# Click a running app's icon to minimize its window
-click_to_minimize = true
-
-# Show app name labels below icons
-show_labels = false
-label_font_size = 11
-
-[appearance]
-# Background color — must be a 6-digit hex value (#rrggbb)
-background_color = "#1e1e2e"
-border_radius = 16
-padding = 8
-icon_spacing = 6
-```
-
-> **Note:** Colors support `#rrggbb` hex format, `#rrggbbaa` (alpha stripped), `rgb(r,g,b)`, and `rgba(r,g,b,a)` (converted to `#rrggbb`). Anything else falls back to the default value.
-
-### Environment variables
-
-| Variable | Value | Effect |
-|----------|-------|--------|
-| `LINXDOCK_KB` | `none` | Disables keyboard focus for the dock (prevents the dock from stealing focus from raised windows). Omit this variable to allow on-demand keyboard interactivity. |
-
-See [doc/PREFERENCES_SPEC.md](doc/PREFERENCES_SPEC.md) for the full list of options and validation rules.

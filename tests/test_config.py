@@ -23,14 +23,14 @@ def test_save_and_load_config(tmp_path):
     """Test saving and loading configuration."""
     config = get_default_config()
     config.icon_size = 64
-    config.position = "left"
+    config.position = "top"
 
     test_path = tmp_path / "config.toml"
     assert save_config(config, test_path)
 
     loaded_config = load_config(test_path)
     assert loaded_config.icon_size == 64
-    assert loaded_config.position == "left"
+    assert loaded_config.position == "top"
 
 
 def test_validate_pinned_apps_invalid_types(tmp_path):

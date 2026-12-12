@@ -419,7 +419,9 @@ def apply_layer_shell(qwindow, position: str, exclusive_zone: int, size: tuple) 
     set_zone(lsw, exclusive_zone)
 
     if set_size:
-        sz = _QSize(size[0], size[1])
+        # Side docks stretch vertically; the 0 dimension must have both edges anchored.
+        w, h = (size[1], 0) if position in ("left", "right") else size
+        sz = _QSize(w, h)
         set_size(lsw, ctypes.byref(sz))
 
     if set_kb:
