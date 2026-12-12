@@ -80,9 +80,7 @@ def _do_empty_trash() -> bool:
     falls back to manually removing every entry under
     ``~/.local/share/Trash/files/`` and ``~/.local/share/Trash/info/``.
     """
-    import shutil
     import subprocess
-    from pathlib import Path
 
     # --- try gio first ---
     try:
@@ -105,22 +103,9 @@ def _do_empty_trash() -> bool:
         logger.warning("gio trash --empty unavailable: %s", e)
 
     # --- manual fallback: remove files/ and info/ contents ---
-    trash_root = Path.home() / ".local/share/Trash"
-    errors = []
-    for subdir in ("files", "info"):
-        target = trash_root / subdir
-        if not target.exists():
-            continue
-        for entry in target.iterdir():
-            try:
-                if entry.is_dir() and not entry.is_symlink():
-                    shutil.rmtree(entry)
-                else:
-                    entry.unlink()
-            except OSError as exc:
-                errors.append(str(exc))
-                logger.error("Failed to delete %s: %s", entry, exc)
+    from .trash_dirs import empty_all_trash
 
+    errors = empty_all_trash()
     if errors:
         logger.error("Empty trash completed with %d error(s)", len(errors))
     else:

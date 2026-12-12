@@ -69,6 +69,8 @@ class TrashIcon(QWidget):
 
     def _start_scanner(self):
         """Start a TrashScannerThread, replacing any in-flight scan."""
+        if hasattr(self, "trash_watcher"):
+            self._watch_trash_dirs()
         self.stop_scanner()
         self._scanner = TrashScannerThread()
         self._scanner.scan_complete.connect(self._on_scan_complete)
@@ -134,7 +136,6 @@ class TrashIcon(QWidget):
 
     def _do_empty_trash_direct(self):
         """Empty trash directly (X11 path): gio first, manual fallback."""
-        import shutil
 
         try:
             result = subprocess.run(
@@ -157,22 +158,9 @@ class TrashIcon(QWidget):
         except (subprocess.TimeoutExpired, FileNotFoundError) as e:
             logger.warning("gio trash --empty unavailable: %s", e)
 
-        trash_root = Path.home() / ".local/share/Trash"
-        errors = []
-        for subdir in ("files", "info"):
-            target = trash_root / subdir
-            if not target.exists():
-                continue
-            for entry in target.iterdir():
-                try:
-                    if entry.is_dir() and not entry.is_symlink():
-                        shutil.rmtree(entry)
-                    else:
-                        entry.unlink()
-                except OSError as exc:
-                    errors.append(str(exc))
-                    logger.error("Failed to delete %s: %s", entry, exc)
+        from .trash_dirs import empty_all_trash
 
+        errors = empty_all_trash()
         if errors:
             logger.error("Empty trash completed with %d error(s)", len(errors))
         else:
@@ -272,10 +260,11 @@ class TrashIcon(QWidget):
 
     def setup_trash_watcher(self):
         """Watch trash directory for changes."""
+        from .trash_dirs import home_trash
+
         self.trash_watcher = QFileSystemWatcher()
-        trash_path = Path.home() / ".local/share/Trash/files"
-        trash_path.mkdir(parents=True, exist_ok=True)
-        self.trash_watcher.addPath(str(trash_path))
+        (home_trash() / "files").mkdir(parents=True, exist_ok=True)
+        self._watch_trash_dirs()
         import weakref
 
         _ref = weakref.ref(self)
@@ -288,6 +277,16 @@ class TrashIcon(QWidget):
         self.trash_watcher.directoryChanged.connect(_on_dir_changed)
         # Kick off an initial async scan so the icon reflects the current state.
         self._start_scanner()
+
+    def _watch_trash_dirs(self):
+        """Watch every existing trash files/ dir (per-volume ones appear lazily)."""
+        from .trash_dirs import trash_roots
+
+        watched = set(self.trash_watcher.directories())
+        for root in trash_roots():
+            path = str(root / "files")
+            if path not in watched:
+                self.trash_watcher.addPath(path)
 
     def closeEvent(self, event):
         """Stop any running scanner thread before closing."""

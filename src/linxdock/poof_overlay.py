@@ -1,4 +1,5 @@
 """Classic macOS-style cartoon smoke-cloud "poof" played at the drop point."""
+
 import math
 
 from PyQt6.QtCore import QPoint, QPointF, QRect, Qt, QVariantAnimation

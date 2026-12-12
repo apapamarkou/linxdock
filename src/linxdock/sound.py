@@ -1,4 +1,5 @@
 """Play the dock's bundled sound effects (fire-and-forget, never raises)."""
+
 import logging
 import shutil
 import subprocess

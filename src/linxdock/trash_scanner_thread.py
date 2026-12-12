@@ -7,7 +7,6 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 logger = logging.getLogger(__name__)
 
-_TRASH_FILES_PATH = Path.home() / ".local/share/Trash/files"
 
 
 class TrashScannerThread(QThread):
@@ -22,7 +21,8 @@ class TrashScannerThread(QThread):
 
     def __init__(self, trash_path: Path | None = None):
         super().__init__()
-        self._trash_path = trash_path if trash_path is not None else _TRASH_FILES_PATH
+        # None = scan every trash dir (home + per-volume); a path is for tests.
+        self._trash_path = trash_path
 
     def run(self) -> None:
         """Scan the trash directory and emit scan_complete with the result."""
@@ -31,6 +31,10 @@ class TrashScannerThread(QThread):
 
     def _scan(self) -> bool:
         """Return ``True`` if the trash directory is empty (or absent)."""
+        if self._trash_path is None:
+            from .trash_dirs import trash_is_empty
+
+            return trash_is_empty()
         logger.debug("TrashScannerThread._scan: scanning %s", self._trash_path)
         try:
             if not self._trash_path.exists():

@@ -149,14 +149,26 @@ def test_scanner_oserror_falls_back_to_empty(tmp_path):
     assert rec.values == [True]
 
 
-def test_scanner_default_path_uses_home(home, fake_scanner, monkeypatch):
-    # Default trash path is the module constant pointing at
-    # $HOME/.local/share/Trash/files
-    from linxdock import trash_scanner_thread as tst
+def test_scanner_default_scans_all_trash_dirs(tmp_path, monkeypatch):
+    # Default scanner checks the home trash AND per-volume .Trash-$uid dirs.
+    import os
 
-    monkeypatch.setattr(tst, "_TRASH_FILES_PATH", home / ".local/share/Trash/files")
+    from linxdock import trash_dirs
+
+    home_trash = tmp_path / "home/Trash"
+    (home_trash / "files").mkdir(parents=True)
+    vol = tmp_path / "vol"
+    (vol / f".Trash-{os.getuid()}/files").mkdir(parents=True)
+    monkeypatch.setattr(trash_dirs, "home_trash", lambda: home_trash)
+    monkeypatch.setattr(trash_dirs, "_mount_points", lambda: [vol])
+
     t = TrashScannerThread()
-    assert t._trash_path == home / ".local/share/Trash/files"
+    assert t._trash_path is None
+    assert t._scan() is True
+    (vol / f".Trash-{os.getuid()}/files/doc.txt").write_text("x")
+    assert t._scan() is False
+    assert trash_dirs.empty_all_trash() == []
+    assert t._scan() is True
 
 
 # ------------------------------------------------------------------ #
