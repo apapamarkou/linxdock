@@ -148,9 +148,11 @@ def main(argv=None) -> int:
         return 0
     if dialog == "preferences":
         from PyQt6.QtGui import QIcon
+
         _app.setDesktopFileName("linxdock-preferences")
         _app.setWindowIcon(QIcon.fromTheme("linxdock-preferences"))
         from .preferences_main import run as _run_single
+
         return _run_single(_app)
     if dialog == "about":
         version = argv[1] if len(argv) > 1 else ""

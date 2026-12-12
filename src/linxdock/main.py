@@ -57,15 +57,20 @@ def _sanitize_child_env():
 
 
 _lock = None
+
+
 def _acquire_lock():
     """Take the per-user dock lock; None if another dock holds it."""
     from PyQt6.QtCore import QDir, QLockFile, QStandardPaths
+
     d = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
     if not d:
         d = QDir.tempPath()
     lock = QLockFile(os.path.join(d, "linxdock.lock"))
     lock.setStaleLockTime(0)  # never auto-break a lock held by a live process
     return lock if lock.tryLock(100) else None
+
+
 def main():
     """Main entry point."""
     setup_logging()
