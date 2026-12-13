@@ -209,6 +209,25 @@ def _open_path(path: str):
 
     uri = _Path(path).resolve().as_uri()
 
+    if not _Path(path).is_dir():
+        import subprocess
+
+        for cmd in (["xdg-open", path], ["gio", "open", uri]):
+            try:
+                subprocess.Popen(
+                    cmd,
+                    env=file_manager._clean_env(),
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                logger.info("Opened %s via %s", path, cmd[0])
+                return
+            except OSError as exc:
+                logger.debug("%s failed for %s: %s", cmd[0], path, exc)
+        logger.warning("No launcher could open %s", path)
+        return
+
     def _launch():
         if not file_manager.open_uri(uri):
             logger.warning("open_uri failed for %s", uri)
