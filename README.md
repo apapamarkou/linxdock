@@ -4,6 +4,16 @@
 
 A macOS-style dock panel for Linux.
 
+| The Dock (with zoom effect) | Fan Stack folder view |
+|--------|----------------|
+|<img width="1920" height="1080" alt="Screenshot_20261213_201844" src="https://github.com/user-attachments/assets/4a1664e7-e902-4052-bf7e-ec71add7fef4" />|<img width="1920" height="1080" alt="Screenshot_20261213_201927" src="https://github.com/user-attachments/assets/3d342c17-2932-4204-ab2a-4bcd4878105f" />|
+| List folder view | Grid folder view |
+|<img width="1920" height="1080" alt="Screenshot_20261213_201949" src="https://github.com/user-attachments/assets/a45ff54f-5a62-424f-bf7e-8dc371c98df7" />|<img width="1920" height="1080" alt="Screenshot_20261213_202008" src="https://github.com/user-attachments/assets/e676b7a6-922c-4a4c-b426-a3600fec423c" />|
+| Application actions | Preferences |
+|<img width="1920" height="1080" alt="Screenshot_20261213_202023" src="https://github.com/user-attachments/assets/aa877d13-2936-441b-b0ba-c52d7c2d6652" />|<img width="1920" height="1080" alt="Screenshot_20261213_202042" src="https://github.com/user-attachments/assets/81efa30a-7428-422d-884c-fc9abc665ca2" />|
+| Video ||
+|https://github.com/user-attachments/assets/98143183-acae-4838-ac64-09a6c6788d32||
+
 ## Features
 
 - **Application Launcher** - Pin favorite apps and launch them with a click
