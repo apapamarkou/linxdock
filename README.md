@@ -25,6 +25,14 @@ A macOS-style dock panel for Linux.
 - **Auto-hide** - Optionally hide the dock when not in use
 - **Wayland & X11** - Runs on both; on Wayland, running-app tracking currently works on KDE Plasma 6 only
 - **Themeable** - Respects system icon themes
+- **Drag to Add Apps** - Drag from launchers to add app icons
+- **Drag to Add Folders** - Drag folders onto the dock to add them
+- **Drop Files on Apps** - Drag a file onto an icon to launch that app with the file open
+- **Drag from File Views** - Drag from file views into apps, file managers, trash or other folder views
+- **Drag to Reorder** - Rearrange icons by dragging
+- **Drag to Remove** - Drag icons or folders out of the dock to remove them
+- **Drag to Pin/Unpin** - Pin or unpin apps by dragging
+- **Trash** - Open or empty the trash right from the dock
 
 ## Installation
 
