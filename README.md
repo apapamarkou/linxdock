@@ -23,7 +23,7 @@ A macOS-style dock panel for Linux.
 - **Multi-Window Support** - Right-click to select specific windows when an app has multiple
 - **Zoom Animation** - Icons smoothly zoom on hover (configurable)
 - **Auto-hide** - Optionally hide the dock when not in use
-- **Wayland & X11** - Runs on both; on Wayland, running-app tracking currently works on KDE Plasma 6 only
+- **Wayland** - running-app tracking currently works on KDE Plasma 6 only
 - **Themeable** - Respects system icon themes
 - **Drag to Add Apps** - Drag from launchers to add app icons
 - **Drag to Add Folders** - Drag folders onto the dock to add them
