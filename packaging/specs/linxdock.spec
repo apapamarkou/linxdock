@@ -11,7 +11,6 @@ BuildArch:      noarch
 BuildRequires:  python3-pip
 Requires:       python3 >= 3.11
 Requires:       python3-pyqt6 >= 6.4
-Requires:       python3-pyqt6-qtsvg
 Requires:       python3-pyxdg >= 0.28
 Requires:       python3-xlib >= 0.33
 Requires:       python3-tomli-w >= 1.0

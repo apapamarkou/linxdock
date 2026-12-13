@@ -222,7 +222,7 @@ def test_trash_hover_set_when_cursor_over_trash(dock_bar, monkeypatch):
     ), "Trash hover should be True when cursor is over TrashIcon during reorder"
 
 
-def test_trash_icon_drag_enter_no_hover_for_reorder(qapp):
+def test_trash_icon_drag_enter_no_hover_for_reorder(qapp, tmp_path, monkeypatch):
     """Req 3.3: TrashIcon.dragEnterEvent does NOT set drag_hover for reorder mime."""
     from unittest.mock import patch
 
@@ -237,8 +237,8 @@ def test_trash_icon_drag_enter_no_hover_for_reorder(qapp):
         fake.isRunning.return_value = False
         FakeThread.return_value = fake
 
-        with patch("linxdock.trash_icon.Path.home", return_value=MagicMock()):
-            icon = TrashIcon(DockConfig(icon_size=48))
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+        icon = TrashIcon(DockConfig(icon_size=48))
 
     mime = QMimeData()
     mime.setData(
